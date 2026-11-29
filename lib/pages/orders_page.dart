@@ -60,6 +60,14 @@ class _OrdersPageState extends State<OrdersPage> {
   bool _doneOrdersLoading = false;
   bool _doneOrdersLoaded = false;
   bool _isLoading = false;
+
+  // Keep this page synchronized with changes made by other users while it
+  // remains open. Supabase Realtime events are debounced to avoid reloading
+  // the complete dataset for every field changed in a bulk operation.
+  RealtimeChannel? _ordersRealtimeChannel;
+  Timer? _realtimeRefreshTimer;
+  bool _isRealtimeRefreshRunning = false;
+  bool _realtimeRefreshPending = false;
   String _searchQuery = '';
   List<SAPMainOrder>? _searchResults;
   Timer? _searchDebounce;
@@ -685,6 +693,66 @@ class _OrdersPageState extends State<OrdersPage> {
     super.initState();
     _loadStatusesFromStorage();
     _initializePageData();
+    _subscribeToLiveChanges();
+  }
+
+  void _subscribeToLiveChanges() {
+    final supabase = Supabase.instance.client;
+
+    // Orders and employee names are stored in these public tables.
+    // Any insert/update/delete from another browser triggers a quiet refresh.
+    _ordersRealtimeChannel = supabase
+        .channel('orders-page-live-${widget.loggedInEmployee?.id ?? 'guest'}')
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'sap_main_orders',
+        callback: (_) => _scheduleRealtimeRefresh(),
+      )
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'sap_done_orders',
+        callback: (_) => _scheduleRealtimeRefresh(),
+      )
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'employees_auth',
+        callback: (_) => _scheduleRealtimeRefresh(),
+      )
+      ..subscribe();
+  }
+
+  void _scheduleRealtimeRefresh() {
+    _realtimeRefreshTimer?.cancel();
+    _realtimeRefreshTimer = Timer(const Duration(milliseconds: 700), () async {
+      if (!mounted) return;
+      if (_isRealtimeRefreshRunning) {
+        _realtimeRefreshPending = true;
+        return;
+      }
+
+      _isRealtimeRefreshRunning = true;
+      try {
+        // Do not show the full-page loading indicator for background updates.
+        await _loadAllDataOnce(showLoading: false);
+
+        if (!mounted) return;
+        final query = _searchQuery.trim();
+        if (query.isNotEmpty) {
+          _scheduleSearchAllOrders(query);
+        }
+      } catch (e, stack) {
+        debugPrint('Realtime Orders refresh failed: $e\n$stack');
+      } finally {
+        _isRealtimeRefreshRunning = false;
+        if (mounted && _realtimeRefreshPending) {
+          _realtimeRefreshPending = false;
+          _scheduleRealtimeRefresh();
+        }
+      }
+    });
   }
 
   Future<void> _initializePageData() async {
@@ -702,6 +770,12 @@ class _OrdersPageState extends State<OrdersPage> {
     _leftVerticalScrollController.dispose();
     _rightVerticalScrollController.dispose();
     _searchDebounce?.cancel();
+    _realtimeRefreshTimer?.cancel();
+    final realtimeChannel = _ordersRealtimeChannel;
+    _ordersRealtimeChannel = null;
+    if (realtimeChannel != null) {
+      unawaited(Supabase.instance.client.removeChannel(realtimeChannel).then<void>((_) {}));
+    }
     _searchController.dispose();
     _searchFocusNode.dispose();
     for (final timer in _inlineSaveTimers.values) {
@@ -2984,8 +3058,10 @@ class _OrdersPageState extends State<OrdersPage> {
   }
 
   // ==================== DATA LOADING ====================
-  Future<void> _loadApprovalTrackingOrders() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadApprovalTrackingOrders({bool showLoading = true}) async {
+    if (showLoading && mounted) {
+      setState(() => _isLoading = true);
+    }
     try {
       final client = Supabase.instance.client;
       const pageSize = 1000;
@@ -3106,12 +3182,14 @@ class _OrdersPageState extends State<OrdersPage> {
     }
   }
 
-  Future<void> _loadAllDataOnce() async {
+  Future<void> _loadAllDataOnce({bool showLoading = true}) async {
     if (widget.approvalTrackingMode) {
-      await _loadApprovalTrackingOrders();
+      await _loadApprovalTrackingOrders(showLoading: showLoading);
       return;
     }
-    setState(() => _isLoading = true);
+    if (showLoading && mounted) {
+      setState(() => _isLoading = true);
+    }
     try {
       final supabase = Supabase.instance.client;
 
@@ -9856,4 +9934,3 @@ class ApprovalTrackingPage extends StatelessWidget {
     );
   }
 }
-
