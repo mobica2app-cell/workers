@@ -1724,7 +1724,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     final stageColors = <String, Color>{
       'Drawing Submittal': Colors.blue,
       'Modification': Colors.orange,
-      'Manufacturing': Colors.deepPurple,
+      'Manufacturing': Colors.purple,
       'Review': Colors.teal,
       'Rework Manifactury': Colors.deepOrange,
       'partation  master data': Colors.brown,
