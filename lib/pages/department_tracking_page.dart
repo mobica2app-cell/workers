@@ -14,10 +14,8 @@ import '../services/sap_service.dart';
 class DepartmentTrackingPage extends StatefulWidget {
   final EmployeeAuth? loggedInEmployee;
 
-  const DepartmentTrackingPage({
-    Key? key,
-    this.loggedInEmployee,
-  }) : super(key: key);
+  const DepartmentTrackingPage({Key? key, this.loggedInEmployee})
+    : super(key: key);
 
   @override
   State<DepartmentTrackingPage> createState() => _DepartmentTrackingPageState();
@@ -25,7 +23,9 @@ class DepartmentTrackingPage extends StatefulWidget {
 
 class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   final SupabaseClient _supabase = Supabase.instance.client;
-  final EmployeeAuthService _authService = EmployeeAuthService(Supabase.instance.client);
+  final EmployeeAuthService _authService = EmployeeAuthService(
+    Supabase.instance.client,
+  );
   final SAPMainService _sapService = SAPMainService(Supabase.instance.client);
   final AuditService _auditService = AuditService(Supabase.instance.client);
 
@@ -46,21 +46,35 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   Set<String> _ordersWithoutAudit = {};
 
   final Set<String> _contractCountEmployees = <String>{};
+
   // Shared employee visibility and display order (persisted in Supabase).
   List<String> _employeeDisplayOrder = <String>[]; // Employee IDs
   Set<String> _selectedEmployeeIds = <String>{};
   bool _isSavingEmployeeSettings = false;
-  static const String _employeeSettingsTable = 'department_employee_display_settings';
+  static const String _employeeSettingsTable =
+      'department_employee_display_settings';
 
   // Theme helper getters
   bool get _isDark => Theme.of(context).brightness == Brightness.dark;
-  Color get _backgroundColor => _isDark ? const Color(0xFF000000) : const Color(0xFFF8F9FA);
+
+  Color get _backgroundColor =>
+      _isDark ? const Color(0xFF000000) : const Color(0xFFF8F9FA);
+
   Color get _surfaceColor => _isDark ? const Color(0xFF121212) : Colors.white;
-  Color get _textColor => _isDark ? const Color(0xFFF5F5F5) : const Color(0xFF0F172A);
-  Color get _secondaryTextColor => _isDark ? const Color(0xFFAAAAAA) : const Color(0xFF64748B);
-  Color get _borderColor => _isDark ? const Color(0xFF2A2A2A) : Colors.grey.shade200;
+
+  Color get _textColor =>
+      _isDark ? const Color(0xFFF5F5F5) : const Color(0xFF0F172A);
+
+  Color get _secondaryTextColor =>
+      _isDark ? const Color(0xFFAAAAAA) : const Color(0xFF64748B);
+
+  Color get _borderColor =>
+      _isDark ? const Color(0xFF2A2A2A) : Colors.grey.shade200;
+
   Color get _cardColor => _isDark ? const Color(0xFF121212) : Colors.white;
-  Color get _mutedColor => _isDark ? const Color(0xFF000000) : const Color(0xFFF8FAFC);
+
+  Color get _mutedColor =>
+      _isDark ? const Color(0xFF000000) : const Color(0xFFF8FAFC);
 
   void _showSnackBar(String message) {
     if (!mounted) return;
@@ -79,9 +93,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 3),
         margin: const EdgeInsets.all(16),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }
@@ -92,10 +104,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     _loadData();
   }
 
-  int _getEmployeeStatusCount(
-      EmployeeAuth employee,
-      String targetStatus,
-      ) {
+  int _getEmployeeStatusCount(EmployeeAuth employee, String targetStatus) {
     int count = 0;
 
     for (final order in _allOrders) {
@@ -133,14 +142,11 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
         if (fieldName != 'status') continue;
         if (newValue != targetStatus) continue;
 
-        final changedAt = _parseTimestamp(
-          log['changed_at']?.toString() ?? '',
-        );
+        final changedAt = _parseTimestamp(log['changed_at']?.toString() ?? '');
 
         if (changedAt == null) continue;
 
-        if (matchingDate == null ||
-            matchingDate.isBefore(changedAt)) {
+        if (matchingDate == null || matchingDate.isBefore(changedAt)) {
           matchingDate = changedAt;
         }
       }
@@ -149,13 +155,11 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
 
       final dateOnly = _dateOnly(matchingDate);
 
-      if (_startDate != null &&
-          dateOnly.isBefore(_dateOnly(_startDate!))) {
+      if (_startDate != null && dateOnly.isBefore(_dateOnly(_startDate!))) {
         continue;
       }
 
-      if (_endDate != null &&
-          dateOnly.isAfter(_dateOnly(_endDate!))) {
+      if (_endDate != null && dateOnly.isAfter(_dateOnly(_endDate!))) {
         continue;
       }
 
@@ -188,7 +192,9 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
       // Count locked orders in SAP
       int lockedOrders = 0;
       for (var order in orders) {
-        if (order.status == 'Done' || order.status == 'Task Done' || order.status == 'planning') {
+        if (order.status == 'Done' ||
+            order.status == 'Task Done' ||
+            order.status == 'planning') {
           lockedOrders++;
         }
       }
@@ -242,9 +248,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
         // recorded by this audit event.
         if (currentOrder.status.trim() != newValue) continue;
 
-        final changedAt = _parseTimestamp(
-          log['changed_at']?.toString() ?? '',
-        );
+        final changedAt = _parseTimestamp(log['changed_at']?.toString() ?? '');
         if (changedAt == null) continue;
 
         // Keep the latest matching audit date for this currently-completed order.
@@ -291,7 +295,9 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
           final parts = timestampStr.split(' ');
           if (parts.length >= 2) {
             final datePart = parts[0];
-            final timePart = parts[1].split('+')[0].split('.')[0]; // Remove milliseconds and timezone
+            final timePart = parts[1]
+                .split('+')[0]
+                .split('.')[0]; // Remove milliseconds and timezone
             final dateTimeStr = '$datePart $timePart';
             return DateTime.parse(dateTimeStr);
           }
@@ -361,13 +367,11 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
             changedAt.day,
           );
 
-          if (_startDate != null &&
-              dateOnly.isBefore(_dateOnly(_startDate!))) {
+          if (_startDate != null && dateOnly.isBefore(_dateOnly(_startDate!))) {
             return false;
           }
 
-          if (_endDate != null &&
-              dateOnly.isAfter(_dateOnly(_endDate!))) {
+          if (_endDate != null && dateOnly.isAfter(_dateOnly(_endDate!))) {
             return false;
           }
         }
@@ -487,13 +491,11 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
 
       final dateOnly = _dateOnly(completionDate);
 
-      if (_startDate != null &&
-          dateOnly.isBefore(_dateOnly(_startDate!))) {
+      if (_startDate != null && dateOnly.isBefore(_dateOnly(_startDate!))) {
         continue;
       }
 
-      if (_endDate != null &&
-          dateOnly.isAfter(_dateOnly(_endDate!))) {
+      if (_endDate != null && dateOnly.isAfter(_dateOnly(_endDate!))) {
         continue;
       }
 
@@ -505,31 +507,51 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
 
   Color _getDepartmentColor(String department) {
     switch (department) {
-      case 'Technical Office': return Colors.blue;
-      case 'Projects Design': return Colors.purple;
-      case 'Sofa Section': return Colors.orange;
-      case 'Product Section': return Colors.teal;
-      case 'Partation Section': return Colors.indigo;
-      case 'Cladding Section': return Colors.brown;
-      case 'Solid Work Section': return Colors.pink;
-      case 'Data Entry': return Colors.cyan;
-      case 'Management': return Colors.deepOrange;
-      default: return _isDark ? Colors.grey.shade400 : Colors.grey;
+      case 'Technical Office':
+        return Colors.blue;
+      case 'Projects Design':
+        return Colors.purple;
+      case 'Sofa Section':
+        return Colors.orange;
+      case 'Product Section':
+        return Colors.teal;
+      case 'Partation Section':
+        return Colors.indigo;
+      case 'Cladding Section':
+        return Colors.brown;
+      case 'Solid Work Section':
+        return Colors.pink;
+      case 'Data Entry':
+        return Colors.cyan;
+      case 'Management':
+        return Colors.deepOrange;
+      default:
+        return _isDark ? Colors.grey.shade400 : Colors.grey;
     }
   }
 
   IconData _getDepartmentIcon(String department) {
     switch (department) {
-      case 'Technical Office': return Icons.engineering;
-      case 'Projects Design': return Icons.design_services;
-      case 'Sofa Section': return Icons.chair;
-      case 'Product Section': return Icons.inventory_2;
-      case 'Partation Section': return Icons.grid_view;
-      case 'Cladding Section': return Icons.layers;
-      case 'Solid Work Section': return Icons.architecture;
-      case 'Data Entry': return Icons.keyboard;
-      case 'Management': return Icons.business;
-      default: return Icons.business;
+      case 'Technical Office':
+        return Icons.engineering;
+      case 'Projects Design':
+        return Icons.design_services;
+      case 'Sofa Section':
+        return Icons.chair;
+      case 'Product Section':
+        return Icons.inventory_2;
+      case 'Partation Section':
+        return Icons.grid_view;
+      case 'Cladding Section':
+        return Icons.layers;
+      case 'Solid Work Section':
+        return Icons.architecture;
+      case 'Data Entry':
+        return Icons.keyboard;
+      case 'Management':
+        return Icons.business;
+      default:
+        return Icons.business;
     }
   }
 
@@ -558,9 +580,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   void _openOrderTracking(SAPMainOrder order) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => OrderTrackingPage(order: order),
-      ),
+      MaterialPageRoute(builder: (_) => OrderTrackingPage(order: order)),
     ).then((_) {
       if (mounted) _loadData();
     });
@@ -606,21 +626,23 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   }
 
   Widget _buildWorkloadOrderCard(
-      SAPMainOrder order,
-      String stage, {
-        bool showAssignmentEditors = false,
-        void Function(SAPMainOrder updatedOrder)? onOrderUpdated,
-      }) {
+    SAPMainOrder order,
+    String stage, {
+    bool showAssignmentEditors = false,
+    void Function(SAPMainOrder updatedOrder)? onOrderUpdated,
+  }) {
     final actualStage = _currentStageForStatus(order.status) ?? stage;
     final rawContractNumber = order.contractNumber.toString().trim();
     final contractNumberValue = int.tryParse(rawContractNumber);
     // Some SAP rows have no contract number, or only a one-digit placeholder.
     // In workload and Not Assigned cards, show the actual order number instead.
-    final isOrderNumberFallback = rawContractNumber.isEmpty ||
+    final isOrderNumberFallback =
+        rawContractNumber.isEmpty ||
         rawContractNumber.toLowerCase() == 'null' ||
         (contractNumberValue != null && contractNumberValue < 10);
     final orderNumber = order.designOrder.toString().trim();
-    final displayOrderReference = isOrderNumberFallback && orderNumber.isNotEmpty
+    final displayOrderReference =
+        isOrderNumberFallback && orderNumber.isNotEmpty
         ? orderNumber
         : rawContractNumber;
     return Material(
@@ -650,8 +672,8 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                           displayOrderReference.isNotEmpty
                               ? displayOrderReference
                               : (isOrderNumberFallback
-                              ? 'no order number'
-                              : 'no contract number'),
+                                    ? 'no order number'
+                                    : 'no contract number'),
                           style: GoogleFonts.cairo(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -722,7 +744,6 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                       ],
                     ),
                   ],
-
                 ],
               );
 
@@ -755,11 +776,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
               if (narrow) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    orderInfo,
-                    const SizedBox(height: 10),
-                    stageInfo,
-                  ],
+                  children: [orderInfo, const SizedBox(height: 10), stageInfo],
                 );
               }
 
@@ -778,10 +795,10 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   }
 
   void _showWorkloadStageOrders(
-      String employeeName,
-      String stage,
-      List<SAPMainOrder> orders,
-      ) {
+    String employeeName,
+    String stage,
+    List<SAPMainOrder> orders,
+  ) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -789,10 +806,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
           backgroundColor: _cardColor,
           insetPadding: const EdgeInsets.all(16),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: 1100,
-              maxHeight: 700,
-            ),
+            constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 700),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -836,10 +850,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                       ),
                       IconButton(
                         onPressed: () => Navigator.pop(dialogContext),
-                        icon: Icon(
-                          Icons.close,
-                          color: _secondaryTextColor,
-                        ),
+                        icon: Icon(Icons.close, color: _secondaryTextColor),
                       ),
                     ],
                   ),
@@ -849,23 +860,23 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                   Expanded(
                     child: orders.isEmpty
                         ? Center(
-                      child: Text(
-                        'No workload orders found',
-                        style: GoogleFonts.cairo(
-                          fontSize: 12,
-                          color: _secondaryTextColor,
-                        ),
-                      ),
-                    )
+                            child: Text(
+                              'No workload orders found',
+                              style: GoogleFonts.cairo(
+                                fontSize: 12,
+                                color: _secondaryTextColor,
+                              ),
+                            ),
+                          )
                         : ListView.builder(
-                      itemCount: orders.length,
-                      itemBuilder: (context, index) {
-                        return _buildWorkloadOrderCard(
-                          orders[index],
-                          stage,
-                        );
-                      },
-                    ),
+                            itemCount: orders.length,
+                            itemBuilder: (context, index) {
+                              return _buildWorkloadOrderCard(
+                                orders[index],
+                                stage,
+                              );
+                            },
+                          ),
                   ),
                 ],
               ),
@@ -913,7 +924,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
 
     final total = orders.fold<int>(
       0,
-          (sum, order) => sum + _progressForOrder(order),
+      (sum, order) => sum + _progressForOrder(order),
     );
 
     return (total / orders.length).round();
@@ -952,10 +963,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     final color = _statusColor(status);
 
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 8,
-        vertical: 3,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: color.withOpacity(0.1),
         borderRadius: BorderRadius.circular(20),
@@ -1028,11 +1036,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
       }
     }
 
-    return {
-      'Header': header,
-      'No One': noOne,
-      'Not Assigned Yet': notAssigned,
-    };
+    return {'Header': header, 'No One': noOne, 'Not Assigned Yet': notAssigned};
   }
 
   Map<String, Map<String, int>> _currentWorkloadByEmployee() {
@@ -1041,7 +1045,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     Map<String, int> stagesFor(String employee) {
       return result.putIfAbsent(
         _normalize(employee),
-            () => <String, int>{
+        () => <String, int>{
           'Drawing Submittal': 0,
           'Modification': 0,
           'Manufacturing': 0,
@@ -1079,12 +1083,12 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   }
 
   List<SAPMainOrder> _allOrdersForEmployeeStage(
-      String employeeName,
-      String stage,
-      ) {
-    return _allOrdersForEmployee(employeeName)
-        .where((order) => _currentStageForStatus(order.status) == stage)
-        .toList();
+    String employeeName,
+    String stage,
+  ) {
+    return _allOrdersForEmployee(
+      employeeName,
+    ).where((order) => _currentStageForStatus(order.status) == stage).toList();
   }
 
   // Return every workload order for this employee, regardless of its current
@@ -1104,11 +1108,13 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     }
 
     result.sort((a, b) {
-      final contractCompare =
-      a.contractNumber.toString().compareTo(b.contractNumber.toString());
+      final contractCompare = a.contractNumber.toString().compareTo(
+        b.contractNumber.toString(),
+      );
       if (contractCompare != 0) return contractCompare;
-      final itemCompare =
-      a.itemNumber.toString().compareTo(b.itemNumber.toString());
+      final itemCompare = a.itemNumber.toString().compareTo(
+        b.itemNumber.toString(),
+      );
       if (itemCompare != 0) return itemCompare;
       return a.id.compareTo(b.id);
     });
@@ -1138,11 +1144,13 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     }
 
     result.sort((a, b) {
-      final contractCompare =
-      a.contractNumber.toString().compareTo(b.contractNumber.toString());
+      final contractCompare = a.contractNumber.toString().compareTo(
+        b.contractNumber.toString(),
+      );
       if (contractCompare != 0) return contractCompare;
-      final itemCompare =
-      a.itemNumber.toString().compareTo(b.itemNumber.toString());
+      final itemCompare = a.itemNumber.toString().compareTo(
+        b.itemNumber.toString(),
+      );
       if (itemCompare != 0) return itemCompare;
       return a.id.compareTo(b.id);
     });
@@ -1163,14 +1171,21 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
               backgroundColor: _cardColor,
               insetPadding: const EdgeInsets.all(16),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 700),
+                constraints: const BoxConstraints(
+                  maxWidth: 1100,
+                  maxHeight: 700,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.bar_chart, color: _secondaryTextColor, size: 20),
+                          Icon(
+                            Icons.bar_chart,
+                            color: _secondaryTextColor,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -1184,7 +1199,10 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                             ),
                           ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.blue.withOpacity(0.10),
                               borderRadius: BorderRadius.circular(14),
@@ -1213,16 +1231,18 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                           itemBuilder: (context, index) {
                             final order = orders[index];
                             final stage =
-                                _currentStageForStatus(order.status) ?? 'Unknown';
+                                _currentStageForStatus(order.status) ??
+                                'Unknown';
                             return _buildWorkloadOrderCard(
                               order,
                               stage,
-                              showAssignmentEditors: special == 'Not Assigned Yet',
+                              showAssignmentEditors:
+                                  special == 'Not Assigned Yet',
                               onOrderUpdated: special == 'Not Assigned Yet'
                                   ? (updatedOrder) {
-                                orders[index] = updatedOrder;
-                                setDialogState(() {});
-                              }
+                                      orders[index] = updatedOrder;
+                                      setDialogState(() {});
+                                    }
                                   : null,
                             );
                           },
@@ -1239,11 +1259,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     );
   }
 
-  Widget _buildWorkloadCountBadge(
-      String title,
-      int count,
-      Color color,
-      ) {
+  Widget _buildWorkloadCountBadge(String title, int count, Color color) {
     return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(8),
@@ -1303,8 +1319,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     }
 
     return {
-      for (final entry in stageContracts.entries)
-        entry.key: entry.value.length,
+      for (final entry in stageContracts.entries) entry.key: entry.value.length,
     };
   }
 
@@ -1327,9 +1342,9 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   }
 
   Map<String, int> _displayedWorkloadStages(
-      String employeeName,
-      Map<String, int> orderStages,
-      ) {
+    String employeeName,
+    Map<String, int> orderStages,
+  ) {
     if (!_contractCountEmployees.contains(_normalize(employeeName))) {
       return orderStages;
     }
@@ -1337,14 +1352,14 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     return _contractWorkloadByStage(employeeName);
   }
 
-
   bool _isEngineerOrManager(EmployeeAuth employee) {
     final role = (employee.role ?? '').trim().toLowerCase();
     return role.contains('engineer') || role.contains('manager');
   }
 
   Future<Map<String, dynamic>> _loadEmployeeDisplaySettings(
-      List<EmployeeAuth> employees) async {
+    List<EmployeeAuth> employees,
+  ) async {
     final eligible = employees.where(_isEngineerOrManager).toList();
     final eligibleById = <String, EmployeeAuth>{
       for (final employee in eligible) employee.id: employee,
@@ -1363,17 +1378,22 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
             .where(eligibleById.containsKey)
             .toList();
 
-        final savedSelected = (row['selected_employee_ids'] as List? ?? const [])
-            .map((value) => value.toString())
-            .where(eligibleById.containsKey)
-            .toSet();
+        final savedSelected =
+            (row['selected_employee_ids'] as List? ?? const [])
+                .map((value) => value.toString())
+                .where(eligibleById.containsKey)
+                .toSet();
 
         // Newly added eligible employees are appended and enabled by default.
-        final newlyAdded = eligible
-            .where((employee) => !savedOrder.contains(employee.id))
-            .toList()
-          ..sort((a, b) =>
-              a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()));
+        final newlyAdded =
+            eligible
+                .where((employee) => !savedOrder.contains(employee.id))
+                .toList()
+              ..sort(
+                (a, b) => a.fullName.toLowerCase().compareTo(
+                  b.fullName.toLowerCase(),
+                ),
+              );
 
         savedOrder.addAll(newlyAdded.map((employee) => employee.id));
         savedSelected.addAll(newlyAdded.map((employee) => employee.id));
@@ -1386,8 +1406,9 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     }
 
     final defaults = [...eligible]
-      ..sort((a, b) =>
-          a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()));
+      ..sort(
+        (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+      );
     return {
       'order': defaults.map((employee) => employee.id).toList(),
       'selected': defaults.map((employee) => employee.id).toSet(),
@@ -1396,9 +1417,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
 
   List<EmployeeAuth> _employeesInDisplayOrder() {
     final eligible = _allEmployees.where(_isEngineerOrManager).toList();
-    final byId = {
-      for (final employee in eligible) employee.id: employee,
-    };
+    final byId = {for (final employee in eligible) employee.id: employee};
     final ordered = <EmployeeAuth>[];
 
     for (final employeeId in _employeeDisplayOrder) {
@@ -1407,14 +1426,17 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     }
 
     final remaining = byId.values.toList()
-      ..sort((a, b) =>
-          a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()));
+      ..sort(
+        (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+      );
     ordered.addAll(remaining);
     return ordered;
   }
 
   Future<bool> _saveEmployeeDisplaySettings(
-      List<String> orderedIds, Set<String> selectedIds) async {
+    List<String> orderedIds,
+    Set<String> selectedIds,
+  ) async {
     if (_isSavingEmployeeSettings) return false;
     setState(() => _isSavingEmployeeSettings = true);
 
@@ -1436,7 +1458,9 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     } catch (e) {
       debugPrint('Could not save employee display settings: $e');
       if (mounted) {
-        _showSnackBar('Could not save employee settings. Check the Supabase table and permissions.');
+        _showSnackBar(
+          'Could not save employee settings. Check the Supabase table and permissions.',
+        );
       }
       return false;
     } finally {
@@ -1457,7 +1481,10 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
           backgroundColor: _cardColor,
           title: Row(
             children: [
-              Icon(Icons.swap_vert, color: Theme.of(context).colorScheme.primary),
+              Icon(
+                Icons.swap_vert,
+                color: Theme.of(context).colorScheme.primary,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1473,129 +1500,149 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
           ),
           content: SizedBox(
             width: 460,
-            height: math.min(
-              MediaQuery.of(context).size.height * 0.62,
-              math.max(240.0, reorderedIds.length * 66.0),
-            ).toDouble(),
+            height: math
+                .min(
+                  MediaQuery.of(context).size.height * 0.62,
+                  math.max(240.0, reorderedIds.length * 66.0),
+                )
+                .toDouble(),
             child: reorderedIds.isEmpty
                 ? Center(
-              child: Text(
-                'No employees with Engineer or Manager roles found.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.cairo(color: _secondaryTextColor),
-              ),
-            )
+                    child: Text(
+                      'No employees with Engineer or Manager roles found.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.cairo(color: _secondaryTextColor),
+                    ),
+                  )
                 : Column(
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      '${selectedIds.length} of ${reorderedIds.length} selected',
-                      style: GoogleFonts.cairo(
-                        color: _secondaryTextColor,
-                        fontSize: 11,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            '${selectedIds.length} of ${reorderedIds.length} selected',
+                            style: GoogleFonts.cairo(
+                              color: _secondaryTextColor,
+                              fontSize: 11,
+                            ),
+                          ),
+                          const Spacer(),
+                          TextButton(
+                            onPressed: () => setDialogState(() {
+                              selectedIds.addAll(reorderedIds);
+                            }),
+                            child: Text(
+                              'Select all',
+                              style: GoogleFonts.cairo(fontSize: 11),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => setDialogState(selectedIds.clear),
+                            child: Text(
+                              'Clear',
+                              style: GoogleFonts.cairo(fontSize: 11),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: () => setDialogState(() {
-                        selectedIds.addAll(reorderedIds);
-                      }),
-                      child: Text('Select all', style: GoogleFonts.cairo(fontSize: 11)),
-                    ),
-                    TextButton(
-                      onPressed: () => setDialogState(selectedIds.clear),
-                      child: Text('Clear', style: GoogleFonts.cairo(fontSize: 11)),
-                    ),
-                  ],
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: ReorderableListView.builder(
-                    itemCount: reorderedIds.length,
-                    onReorder: (oldIndex, newIndex) {
-                      setDialogState(() {
-                        if (newIndex > oldIndex) newIndex--;
-                        final employeeId = reorderedIds.removeAt(oldIndex);
-                        reorderedIds.insert(newIndex, employeeId);
-                      });
-                    },
-                    itemBuilder: (context, index) {
-                      final employeeId = reorderedIds[index];
-                      final employee = employees.firstWhere(
-                            (item) => item.id == employeeId,
-                      );
-                      final isSelected = selectedIds.contains(employeeId);
+                      const Divider(height: 1),
+                      Expanded(
+                        child: ReorderableListView.builder(
+                          itemCount: reorderedIds.length,
+                          onReorder: (oldIndex, newIndex) {
+                            setDialogState(() {
+                              if (newIndex > oldIndex) newIndex--;
+                              final employeeId = reorderedIds.removeAt(
+                                oldIndex,
+                              );
+                              reorderedIds.insert(newIndex, employeeId);
+                            });
+                          },
+                          itemBuilder: (context, index) {
+                            final employeeId = reorderedIds[index];
+                            final employee = employees.firstWhere(
+                              (item) => item.id == employeeId,
+                            );
+                            final isSelected = selectedIds.contains(employeeId);
 
-                      return Container(
-                        key: ValueKey(employeeId),
-                        margin: const EdgeInsets.only(bottom: 6),
-                        decoration: BoxDecoration(
-                          color: _mutedColor,
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: _borderColor),
-                        ),
-                        child: Row(
-                          children: [
-                            Checkbox(
-                              value: isSelected,
-                              activeColor: Theme.of(context).colorScheme.primary,
-                              onChanged: (checked) {
-                                setDialogState(() {
-                                  if (checked == true) {
-                                    selectedIds.add(employeeId);
-                                  } else {
-                                    selectedIds.remove(employeeId);
-                                  }
-                                });
-                              },
-                            ),
-                            CircleAvatar(
-                              radius: 15,
-                              backgroundColor: Colors.blue.withOpacity(0.12),
-                              child: Text(
-                                employee.initials,
-                                style: GoogleFonts.cairo(
-                                  color: Colors.blue,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                            return Container(
+                              key: ValueKey(employeeId),
+                              margin: const EdgeInsets.only(bottom: 6),
+                              decoration: BoxDecoration(
+                                color: _mutedColor,
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(color: _borderColor),
                               ),
-                            ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              child: Row(
                                 children: [
-                                  Text(
-                                    _displayEmployeeName(employee.fullName),
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.cairo(
-                                      color: _textColor,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 12,
+                                  Checkbox(
+                                    value: isSelected,
+                                    activeColor: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    onChanged: (checked) {
+                                      setDialogState(() {
+                                        if (checked == true) {
+                                          selectedIds.add(employeeId);
+                                        } else {
+                                          selectedIds.remove(employeeId);
+                                        }
+                                      });
+                                    },
+                                  ),
+                                  CircleAvatar(
+                                    radius: 15,
+                                    backgroundColor: Colors.blue.withOpacity(
+                                      0.12,
+                                    ),
+                                    child: Text(
+                                      employee.initials,
+                                      style: GoogleFonts.cairo(
+                                        color: Colors.blue,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
-                                  Text(
-                                    employee.role ?? '',
-                                    style: GoogleFonts.cairo(
-                                      color: _secondaryTextColor,
-                                      fontSize: 10,
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _displayEmployeeName(
+                                            employee.fullName,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.cairo(
+                                            color: _textColor,
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        Text(
+                                          employee.role ?? '',
+                                          style: GoogleFonts.cairo(
+                                            color: _secondaryTextColor,
+                                            fontSize: 10,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
+                                  Icon(
+                                    Icons.drag_handle,
+                                    color: _secondaryTextColor,
+                                  ),
+                                  const SizedBox(width: 8),
                                 ],
                               ),
-                            ),
-                            Icon(Icons.drag_handle, color: _secondaryTextColor),
-                            const SizedBox(width: 8),
-                          ],
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
           ),
           actions: [
             TextButton(
@@ -1608,15 +1655,19 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
               onPressed: _isSavingEmployeeSettings
                   ? null
                   : () async {
-                final saved = await _saveEmployeeDisplaySettings(reorderedIds, selectedIds);
-                if (saved && dialogContext.mounted) Navigator.pop(dialogContext);
-              },
+                      final saved = await _saveEmployeeDisplaySettings(
+                        reorderedIds,
+                        selectedIds,
+                      );
+                      if (saved && dialogContext.mounted)
+                        Navigator.pop(dialogContext);
+                    },
               icon: _isSavingEmployeeSettings
                   ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : const Icon(Icons.save, size: 17),
               label: Text(
                 _isSavingEmployeeSettings ? 'Saving...' : 'Save for everyone',
@@ -1630,7 +1681,6 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   }
 
   Widget _buildCurrentWorkloadGraph(bool compact) {
-
     final workload = _currentWorkloadByEmployee();
     const emptyStages = <String, int>{
       'Drawing Submittal': 0,
@@ -1641,7 +1691,10 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
       'partation  master data': 0,
     };
     for (final employee in _employeesInDisplayOrder()) {
-      workload.putIfAbsent(_normalize(employee.fullName), () => Map<String, int>.from(emptyStages));
+      workload.putIfAbsent(
+        _normalize(employee.fullName),
+        () => Map<String, int>.from(emptyStages),
+      );
     }
 
     // Only employees checked in the shared settings are displayed in this graph.
@@ -1649,10 +1702,13 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
         .where((employee) => _selectedEmployeeIds.contains(employee.id))
         .map((employee) => _normalize(employee.fullName))
         .toSet();
-    workload.removeWhere((employeeKey, _) => !visibleEmployeeKeys.contains(employeeKey));
+    workload.removeWhere(
+      (employeeKey, _) => !visibleEmployeeKeys.contains(employeeKey),
+    );
 
     final unassignedCounts = _unassignedWorkloadCounts();
-    if (workload.isEmpty && unassignedCounts.values.every((count) => count == 0)) {
+    if (workload.isEmpty &&
+        unassignedCounts.values.every((count) => count == 0)) {
       return const SizedBox.shrink();
     }
 
@@ -1697,25 +1753,22 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
       for (final employee in _allEmployees)
         _normalize(employee.fullName): _displayEmployeeName(employee.fullName),
     };
-    String displayEmployeeName(String key) => _displayEmployeeName(employeeNames[key] ?? key);
+    String displayEmployeeName(String key) =>
+        _displayEmployeeName(employeeNames[key] ?? key);
 
     final maxTotal = employeeEntries
         .map((entry) {
-      final displayed = _displayedWorkloadStages(
-        entry.key,
-        entry.value,
-      );
-      return displayed.values.fold<int>(
-        0,
-            (sum, value) => sum + value,
-      );
-    })
+          final displayed = _displayedWorkloadStages(entry.key, entry.value);
+          return displayed.values.fold<int>(0, (sum, value) => sum + value);
+        })
         .fold<int>(0, (a, b) => a > b ? a : b);
 
     // Keep the graph compact even when there are many employees.
     final chartHeight =
-    (employeeEntries.length * (compact ? 34.0 : 40.0) + 35.0)
-        .clamp(180.0, 480.0);
+        (employeeEntries.length * (compact ? 34.0 : 40.0) + 35.0).clamp(
+          180.0,
+          480.0,
+        );
 
     return Container(
       width: double.infinity,
@@ -1726,443 +1779,497 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
         border: Border.all(color: _borderColor),
       ),
       child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           LayoutBuilder(
-          builder: (context, constraints) {
-    final compactHeader = constraints.maxWidth < 760;
+            builder: (context, constraints) {
+              final compactHeader = constraints.maxWidth < 760;
 
-    final specialCountWidgets = <Widget>[
-    _buildWorkloadCountBadge(
-    'Header',
-    unassignedCounts['Header'] ?? 0,
-    Colors.deepPurple,
-    ),
-    _buildWorkloadCountBadge(
-    'No One',
-    unassignedCounts['No One'] ?? 0,
-    Colors.grey,
-    ),
-    _buildWorkloadCountBadge(
-    'Not Assigned Yet',
-    unassignedCounts['Not Assigned Yet'] ?? 0,
-    Colors.orange,
-    ),
-    ];
+              final specialCountWidgets = <Widget>[
+                _buildWorkloadCountBadge(
+                  'Header',
+                  unassignedCounts['Header'] ?? 0,
+                  Colors.deepPurple,
+                ),
+                _buildWorkloadCountBadge(
+                  'No One',
+                  unassignedCounts['No One'] ?? 0,
+                  Colors.grey,
+                ),
+                _buildWorkloadCountBadge(
+                  'Not Assigned Yet',
+                  unassignedCounts['Not Assigned Yet'] ?? 0,
+                  Colors.orange,
+                ),
+              ];
 
-    final title = Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-    Icon(Icons.bar_chart, size: 19, color: _textColor),
-    const SizedBox(width: 8),
-    Text(
-    'Current Workload by Employee',
-    overflow: TextOverflow.ellipsis,
-    style: GoogleFonts.cairo(
-    fontSize: compact ? 14 : 16,
-    fontWeight: FontWeight.w700,
-    color: _textColor,
-    ),
-    ),
-    ],
-    );
+              final title = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.bar_chart, size: 19, color: _textColor),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Current Workload by Employee',
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.cairo(
+                      fontSize: compact ? 14 : 16,
+                      fontWeight: FontWeight.w700,
+                      color: _textColor,
+                    ),
+                  ),
+                ],
+              );
 
-    if (compactHeader) {
-    return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-    title,
-    const SizedBox(height: 8),
-    Align(
-    alignment: Alignment.centerRight,
-    child: Wrap(
-    alignment: WrapAlignment.end,
-    spacing: 6,
-    runSpacing: 5,
-    children: specialCountWidgets,
-    ),
-    ),
-    ],
-    );
-    }
+              if (compactHeader) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    title,
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 6,
+                        runSpacing: 5,
+                        children: specialCountWidgets,
+                      ),
+                    ),
+                  ],
+                );
+              }
 
-    return Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-    Expanded(child: title),
-    const SizedBox(width: 12),
-    Flexible(
-    child: Align(
-    alignment: Alignment.topRight,
-    child: Wrap(
-    alignment: WrapAlignment.end,
-    spacing: 6,
-    runSpacing: 5,
-    children: specialCountWidgets,
-    ),
-    ),
-    ),
-    ],
-    );
-    },
-    ),
-    const SizedBox(height: 8),
-    Align(
-    alignment: Alignment.centerLeft,
-    child: OutlinedButton.icon(
-    onPressed: _isSavingEmployeeSettings ? null : _showEmployeeOrderDialog,
-    icon: const Icon(Icons.reorder, size: 17),
-    label: Text(
-    'Select & Arrange Employees (${_selectedEmployeeIds.length}/${_employeesInDisplayOrder().length})',
-    style: GoogleFonts.cairo(fontSize: 11, fontWeight: FontWeight.w600),
-    ),
-    style: OutlinedButton.styleFrom(
-    foregroundColor: Theme.of(context).colorScheme.primary,
-    side: BorderSide(color: Theme.of(context).colorScheme.primary.withOpacity(0.35)),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-    ),
-    ),
-    ),
-    const SizedBox(height: 8),
-    Text(
-    'Each bar normally counts order rows. Use the checkbox on top of a bar to count unique contract numbers for that employee. Clicking anywhere on an employees bar opens all workload order rows across every status.',
-    style: GoogleFonts.cairo(
-    fontSize: 10,
-    color: _secondaryTextColor,
-    ),
-    ),
-    const SizedBox(height: 18),
-    Wrap(
-    spacing: 12,
-    runSpacing: 6,
-    children: stageOrder.map((stage) {
-    return Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-    Container(
-    width: 9,
-    height: 9,
-    decoration: BoxDecoration(
-    color: stageColors[stage],
-    borderRadius: BorderRadius.circular(3),
-    ),
-    ),
-    const SizedBox(width: 12),
-    Text(
-    stage,
-    style: GoogleFonts.cairo(
-    fontSize: 9,
-    color: _secondaryTextColor,
-    ),
-    ),
-    ],
-    );
-    }).toList(),
-    ),
-    const SizedBox(height: 50),
-    SizedBox(
-    height: chartHeight,
-    child: LayoutBuilder(
-    builder: (context, constraints) {
-    final plotHeight = math.max(0.0, chartHeight - (compact ? 92.0 : 100.0));
-    final plotWidth = math.max(0.0, constraints.maxWidth - 32.0);
-    final maxYValue = (maxTotal + 1).toDouble();
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: title),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 6,
+                        runSpacing: 5,
+                        children: specialCountWidgets,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _isSavingEmployeeSettings
+                  ? null
+                  : _showEmployeeOrderDialog,
+              icon: const Icon(Icons.reorder, size: 17),
+              label: Text(
+                'Select & Arrange Employees (${_selectedEmployeeIds.length}/${_employeesInDisplayOrder().length})',
+                style: GoogleFonts.cairo(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.primary,
+                side: BorderSide(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withOpacity(0.35),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Each bar normally counts order rows. Use the checkbox on top of a bar to count unique contract numbers for that employee. Clicking anywhere on an employees bar opens all workload order rows across every status.',
+            style: GoogleFonts.cairo(fontSize: 10, color: _secondaryTextColor),
+          ),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            children: stageOrder.map((stage) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: stageColors[stage],
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    stage,
+                    style: GoogleFonts.cairo(
+                      fontSize: 9,
+                      color: _secondaryTextColor,
+                    ),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 50),
+          SizedBox(
+            height: chartHeight,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final plotHeight = math.max(
+                  0.0,
+                  chartHeight - (compact ? 92.0 : 100.0),
+                );
+                final plotWidth = math.max(0.0, constraints.maxWidth - 32.0);
+                final maxYValue = (maxTotal + 1).toDouble();
 
-    return Stack(
-    clipBehavior: Clip.none,
-    children: [
-    BarChart(
-    BarChartData(
-    minY: 0,
-    maxY: (maxTotal + 1).toDouble(),
-    alignment: BarChartAlignment.spaceAround,
-    groupsSpace: compact ? 4 : 8,
-    gridData: FlGridData(
-    show: true,
-    drawVerticalLine: false,
-    horizontalInterval: 2,
-    ),
-    borderData: FlBorderData(show: false),
-    barTouchData: BarTouchData(
-    enabled: true,
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    BarChart(
+                      BarChartData(
+                        minY: 0,
+                        maxY: (maxTotal + 1).toDouble(),
+                        alignment: BarChartAlignment.spaceAround,
+                        groupsSpace: compact ? 4 : 8,
+                        gridData: FlGridData(
+                          show: true,
+                          drawVerticalLine: false,
+                          horizontalInterval: 2,
+                        ),
+                        borderData: FlBorderData(show: false),
+                        barTouchData: BarTouchData(
+                          enabled: true,
 
-    // Hover shows the complete workload breakdown.
-    // Hover never opens the orders dialog.
-    touchTooltipData: BarTouchTooltipData(
-    getTooltipItem: (group, groupIndex, rod, rodIndex) {
-    if (groupIndex < 0 ||
-    groupIndex >= employeeEntries.length) {
-    return null;
-    }
+                          // Hover shows the complete workload breakdown.
+                          // Hover never opens the orders dialog.
+                          touchTooltipData: BarTouchTooltipData(
+                            getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                              if (groupIndex < 0 ||
+                                  groupIndex >= employeeEntries.length) {
+                                return null;
+                              }
 
-    final employee = employeeEntries[groupIndex];
-    final orderStages = employee.value;
-    final stages = _displayedWorkloadStages(
-    employee.key,
-    orderStages,
-    );
+                              final employee = employeeEntries[groupIndex];
+                              final orderStages = employee.value;
+                              final stages = _displayedWorkloadStages(
+                                employee.key,
+                                orderStages,
+                              );
 
-    final drawing = stages['Drawing Submittal'] ?? 0;
-    final modification = stages['Modification'] ?? 0;
-    final manufacturing = stages['Manufacturing'] ?? 0;
-    final review = stages['Review'] ?? 0;
-    final reworkManifactury = stages['Rework Manifactury'] ?? 0;
-    final partationMasterData =
-    stages['partation  master data'] ?? 0;
-    final displayedTotal =
-    drawing +
-    modification +
-    manufacturing +
-    review +
-    reworkManifactury +
-    partationMasterData;
-    final totalOrders = orderStages.values.fold<int>(
-    0,
-    (sum, value) => sum + value,
-    );
-    final totalContracts =
-    _contractCountForEmployee(employee.key);
-    final contractMode = _contractCountEmployees.contains(
-    _normalize(employee.key),
-    );
+                              final drawing = stages['Drawing Submittal'] ?? 0;
+                              final modification = stages['Modification'] ?? 0;
+                              final manufacturing =
+                                  stages['Manufacturing'] ?? 0;
+                              final review = stages['Review'] ?? 0;
+                              final reworkManifactury =
+                                  stages['Rework Manifactury'] ?? 0;
+                              final partationMasterData =
+                                  stages['partation  master data'] ?? 0;
+                              final displayedTotal =
+                                  drawing +
+                                  modification +
+                                  manufacturing +
+                                  review +
+                                  reworkManifactury +
+                                  partationMasterData;
+                              final totalOrders = orderStages.values.fold<int>(
+                                0,
+                                (sum, value) => sum + value,
+                              );
+                              final totalContracts = _contractCountForEmployee(
+                                employee.key,
+                              );
+                              final contractMode = _contractCountEmployees
+                                  .contains(_normalize(employee.key));
 
-    return BarTooltipItem(
-    '${displayEmployeeName(employee.key)}\n'
-    'Drawing Submittal: $drawing\n'
-    'Modification: $modification\n'
-    'Manufacturing: $manufacturing\n'
-    'Review: $review\n'
-    'Rework Manifactury: $reworkManifactury\n'
-    'partation  master data: $partationMasterData\n'
-    '${contractMode ? 'Displayed: $displayedTotal contracts\n' : ''}'
-    'Total Orders: $totalOrders\n'
-    'Total Contracts: $totalContracts',
-    GoogleFonts.cairo(
-    fontSize: 11,
-    fontWeight: FontWeight.w700,
-    color: Colors.white,
-    height: 1.4,
-    ),
-    );
-    },
-    ),
+                              return BarTooltipItem(
+                                '${displayEmployeeName(employee.key)}\n'
+                                'Drawing Submittal: $drawing\n'
+                                'Modification: $modification\n'
+                                'Manufacturing: $manufacturing\n'
+                                'Review: $review\n'
+                                'Rework Manifactury: $reworkManifactury\n'
+                                'partation  master data: $partationMasterData\n'
+                                '${contractMode ? 'Displayed: $displayedTotal contracts\n' : ''}'
+                                'Total Orders: $totalOrders\n'
+                                'Total Contracts: $totalContracts',
+                                GoogleFonts.cairo(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  height: 1.4,
+                                ),
+                              );
+                            },
+                          ),
 
-    // Only an actual click/tap opens the orders.
-    touchCallback: (event, response) {
-    if (event is! FlTapUpEvent ||
-    response?.spot == null) {
-    return;
-    }
+                          // Only an actual click/tap opens the orders.
+                          touchCallback: (event, response) {
+                            if (event is! FlTapUpEvent ||
+                                response?.spot == null) {
+                              return;
+                            }
 
-    final spot = response!.spot!;
-    final groupIndex = spot.touchedBarGroupIndex;
+                            final spot = response!.spot!;
+                            final groupIndex = spot.touchedBarGroupIndex;
 
-    // A tap anywhere on an employee's stacked bar opens
-    // all workload orders for that employee, not only the
-    // status segment that happened to be tapped.
-    if (groupIndex < 0 ||
-    groupIndex >= employeeEntries.length) {
-    return;
-    }
+                            // A tap anywhere on an employee's stacked bar opens
+                            // all workload orders for that employee, not only the
+                            // status segment that happened to be tapped.
+                            if (groupIndex < 0 ||
+                                groupIndex >= employeeEntries.length) {
+                              return;
+                            }
 
-    final employee = employeeEntries[groupIndex];
-    // Keep the full employee name for data matching;
-    // the shortened name is only for the chart label.
-    final orders = _allOrdersForEmployee(employee.key);
-    if (orders.isEmpty) return;
+                            final employee = employeeEntries[groupIndex];
+                            // Keep the full employee name for data matching;
+                            // the shortened name is only for the chart label.
+                            final orders = _allOrdersForEmployee(employee.key);
+                            if (orders.isEmpty) return;
 
-    _showWorkloadStageOrders(
-    displayEmployeeName(employee.key),
-    'All Workload Statuses',
-    orders,
-    );
-    },
-    ),
-    titlesData: FlTitlesData(
-    topTitles: const AxisTitles(
-    sideTitles: SideTitles(showTitles: false),
-    ),
-    rightTitles: const AxisTitles(
-    sideTitles: SideTitles(showTitles: false),
-    ),
-    leftTitles: AxisTitles(
-    sideTitles: SideTitles(
-    showTitles: true,
-    reservedSize: 32,
-    interval: 1,
-    getTitlesWidget: (value, meta) {
-    final number = value.toInt();
+                            _showWorkloadStageOrders(
+                              displayEmployeeName(employee.key),
+                              'All Workload Statuses',
+                              orders,
+                            );
+                          },
+                        ),
+                        titlesData: FlTitlesData(
+                          topTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          rightTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          leftTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              reservedSize: 32,
+                              interval: 1,
+                              getTitlesWidget: (value, meta) {
+                                final number = value.toInt();
 
-    // Show 0, 1, 2, 4, 6, 8... instead of every number.
-    if (number > 2 && number.isOdd) {
-    return const SizedBox.shrink();
-    }
+                                // Show 0, 1, 2, 4, 6, 8... instead of every number.
+                                if (number > 2 && number.isOdd) {
+                                  return const SizedBox.shrink();
+                                }
 
-    return Text(
-    number.toString(),
-    style: GoogleFonts.cairo(
-    fontSize: 8,
-    color: _secondaryTextColor,
-    ),
-    );
-    },
-    ),
-    ),
-    bottomTitles: AxisTitles(
-    sideTitles: SideTitles(
-    showTitles: true,
-    reservedSize: compact ? 92 : 100,
-    getTitlesWidget: (value, meta) {
-    final index = value.toInt();
-    if (index < 0 || index >= employeeEntries.length) {
-    return const SizedBox.shrink();
-    }
+                                return Text(
+                                  number.toString(),
+                                  style: GoogleFonts.cairo(
+                                    fontSize: 8,
+                                    color: _secondaryTextColor,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          bottomTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              reservedSize: compact ? 92 : 100,
+                              getTitlesWidget: (value, meta) {
+                                final index = value.toInt();
+                                if (index < 0 ||
+                                    index >= employeeEntries.length) {
+                                  return const SizedBox.shrink();
+                                }
 
-    final employeeName = displayEmployeeName(employeeEntries[index].key);
-    final normalizedName = _normalize(employeeName);
-    return SideTitleWidget(
-    meta: meta,
-    space: 8,
-    angle: -math.pi / 7,
-    child: SizedBox(
-    width: compact ? 90 : 120,
-    child: Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-    Text(
-    employeeName,
-    textAlign: TextAlign.center,
-    maxLines: 2,
-    overflow: TextOverflow.ellipsis,
-    style: GoogleFonts.cairo(
-    fontSize: compact ? 11 : 12,
-    fontWeight: FontWeight.w600,
-    color: _textColor,
-    ),
-    ),
-    ],
-    ),
-    ),
-    );
-    },
-    ),
-    ),
-    ),
-    barGroups: employeeEntries.asMap().entries.map((entry) {
-    final index = entry.key;
-    // Workload mode is keyed by the full normalized name.
-    // Use the display name only in the chart labels.
-    final stages = _displayedWorkloadStages(
-    entry.value.key,
-    entry.value.value,
-    );
+                                final employeeName = displayEmployeeName(
+                                  employeeEntries[index].key,
+                                );
+                                final normalizedName = _normalize(employeeName);
+                                return SideTitleWidget(
+                                  meta: meta,
+                                  space: 8,
+                                  angle: -math.pi / 7,
+                                  child: SizedBox(
+                                    width: compact ? 90 : 120,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          employeeName,
+                                          textAlign: TextAlign.center,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.cairo(
+                                            fontSize: compact ? 11 : 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: _textColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                        barGroups: employeeEntries.asMap().entries.map((entry) {
+                          final index = entry.key;
+                          // Workload mode is keyed by the full normalized name.
+                          // Use the display name only in the chart labels.
+                          final stages = _displayedWorkloadStages(
+                            entry.value.key,
+                            entry.value.value,
+                          );
 
-    final drawing = stages['Drawing Submittal'] ?? 0;
-    final modification = stages['Modification'] ?? 0;
-    final manufacturing = stages['Manufacturing'] ?? 0;
-    final review = stages['Review'] ?? 0;
-    final reworkManifactury = stages['Rework Manifactury'] ?? 0;
-    final partationMasterData =
-    stages['partation  master data'] ?? 0;
-    final displayedTotal =
-    drawing +
-    modification +
-    manufacturing +
-    review +
-    reworkManifactury +
-    partationMasterData;
+                          final drawing = stages['Drawing Submittal'] ?? 0;
+                          final modification = stages['Modification'] ?? 0;
+                          final manufacturing = stages['Manufacturing'] ?? 0;
+                          final review = stages['Review'] ?? 0;
+                          final reworkManifactury =
+                              stages['Rework Manifactury'] ?? 0;
+                          final partationMasterData =
+                              stages['partation  master data'] ?? 0;
+                          final displayedTotal =
+                              drawing +
+                              modification +
+                              manufacturing +
+                              review +
+                              reworkManifactury +
+                              partationMasterData;
 
-    return BarChartGroupData(
-    x: index,
-    barRods: [
-    BarChartRodData(
-    toY: displayedTotal.toDouble(),
-    width: compact ? 22 : 28,
-    borderRadius: BorderRadius.circular(5),
-    rodStackItems: [
-    BarChartRodStackItem(
-    0,
-    drawing.toDouble(),
-    stageColors['Drawing Submittal']!,
-    ),
-    BarChartRodStackItem(
-    drawing.toDouble(),
-    (drawing + modification).toDouble(),
-    stageColors['Modification']!,
-    ),
-    BarChartRodStackItem(
-    (drawing + modification).toDouble(),
-    (drawing + modification + manufacturing).toDouble(),
-    stageColors['Manufacturing']!,
-    ),
-    BarChartRodStackItem(
-    (drawing + modification + manufacturing).toDouble(),
-    (drawing + modification + manufacturing + review).toDouble(),
-    stageColors['Review']!,
-    ),
-    BarChartRodStackItem(
-    (drawing + modification + manufacturing + review).toDouble(),
-    (drawing + modification + manufacturing + review + reworkManifactury).toDouble(),
-    stageColors['Rework Manifactury']!,
-    ),
-    BarChartRodStackItem(
-    (drawing + modification + manufacturing + review + reworkManifactury).toDouble(),
-    displayedTotal.toDouble(),
-    stageColors['partation  master data']!,
-    ),
-    ],
-    ),
-    ],
-    );
-    }).toList(),
-    ),
-    ),
-    ...employeeEntries.asMap().entries.map((entry) {
-    final index = entry.key;
-    final employeeName = entry.value.key;
-    final normalizedName = _normalize(employeeName);
-    final checked = _contractCountEmployees.contains(normalizedName);
-    final stages = _displayedWorkloadStages(
-    employeeName,
-    entry.value.value,
-    );
-    final total = stages.values.fold<int>(0, (sum, value) => sum + value);
+                          return BarChartGroupData(
+                            x: index,
+                            barRods: [
+                              BarChartRodData(
+                                toY: displayedTotal.toDouble(),
+                                width: compact ? 22 : 28,
+                                borderRadius: BorderRadius.circular(5),
+                                rodStackItems: [
+                                  BarChartRodStackItem(
+                                    0,
+                                    drawing.toDouble(),
+                                    stageColors['Drawing Submittal']!,
+                                  ),
+                                  BarChartRodStackItem(
+                                    drawing.toDouble(),
+                                    (drawing + modification).toDouble(),
+                                    stageColors['Modification']!,
+                                  ),
+                                  BarChartRodStackItem(
+                                    (drawing + modification).toDouble(),
+                                    (drawing + modification + manufacturing)
+                                        .toDouble(),
+                                    stageColors['Manufacturing']!,
+                                  ),
+                                  BarChartRodStackItem(
+                                    (drawing + modification + manufacturing)
+                                        .toDouble(),
+                                    (drawing +
+                                            modification +
+                                            manufacturing +
+                                            review)
+                                        .toDouble(),
+                                    stageColors['Review']!,
+                                  ),
+                                  BarChartRodStackItem(
+                                    (drawing +
+                                            modification +
+                                            manufacturing +
+                                            review)
+                                        .toDouble(),
+                                    (drawing +
+                                            modification +
+                                            manufacturing +
+                                            review +
+                                            reworkManifactury)
+                                        .toDouble(),
+                                    stageColors['Rework Manifactury']!,
+                                  ),
+                                  BarChartRodStackItem(
+                                    (drawing +
+                                            modification +
+                                            manufacturing +
+                                            review +
+                                            reworkManifactury)
+                                        .toDouble(),
+                                    displayedTotal.toDouble(),
+                                    stageColors['partation  master data']!,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    ...employeeEntries.asMap().entries.map((entry) {
+                      final index = entry.key;
+                      final employeeName = entry.value.key;
+                      final normalizedName = _normalize(employeeName);
+                      final checked = _contractCountEmployees.contains(
+                        normalizedName,
+                      );
+                      final stages = _displayedWorkloadStages(
+                        employeeName,
+                        entry.value.value,
+                      );
+                      final total = stages.values.fold<int>(
+                        0,
+                        (sum, value) => sum + value,
+                      );
 
-    final centerX = 32.0 + ((index + 0.5) / employeeEntries.length) * plotWidth;
-    final barTop = plotHeight * (1 - (total / maxYValue));
+                      final centerX =
+                          32.0 +
+                          ((index + 0.5) / employeeEntries.length) * plotWidth;
+                      final barTop = plotHeight * (1 - (total / maxYValue));
 
-    return Positioned(
-    left: (centerX - 15).clamp(0.0, math.max(0.0, constraints.maxWidth - 28.0)),
-    top: (barTop - 25).clamp(0.0, math.max(0.0, plotHeight - 28.0)),
-    child: Material(
-    color: Colors.transparent,
-    child: Transform.scale(
-    scale: compact ? 0.72 : 0.78,
-    child: Checkbox(
-    value: checked,
-    visualDensity: VisualDensity.compact,
-    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    onChanged: (value) {
-    setState(() {
-    if (value == true) {
-    _contractCountEmployees.add(normalizedName);
-    } else {
-    _contractCountEmployees.remove(normalizedName);
-    }
-    });
-    },
-    ),
-    ),
-    ),
-    );
-    }),
-    ],
-    );
-    },
-    ),
-    ),
-    ],
-    ),
+                      return Positioned(
+                        left: (centerX - 15).clamp(
+                          0.0,
+                          math.max(0.0, constraints.maxWidth - 28.0),
+                        ),
+                        top: (barTop - 25).clamp(
+                          0.0,
+                          math.max(0.0, plotHeight - 28.0),
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: Transform.scale(
+                            scale: compact ? 0.72 : 0.78,
+                            child: Checkbox(
+                              value: checked,
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              onChanged: (value) {
+                                setState(() {
+                                  if (value == true) {
+                                    _contractCountEmployees.add(normalizedName);
+                                  } else {
+                                    _contractCountEmployees.remove(
+                                      normalizedName,
+                                    );
+                                  }
+                                });
+                              },
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2172,56 +2279,56 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
       backgroundColor: _backgroundColor,
       body: _isLoading
           ? Center(
-        child: CircularProgressIndicator(
-          color: Theme.of(context).colorScheme.primary,
-        ),
-      )
+              child: CircularProgressIndicator(
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            )
           : SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 24,top: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Stack(
-                alignment: Alignment.center,
+              padding: const EdgeInsets.only(bottom: 24, top: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Departments',
-                    style: GoogleFonts.cairo(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: _textColor,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Text(
+                          'Departments',
+                          style: GoogleFonts.cairo(
+                            fontSize: 28,
+                            fontWeight: FontWeight.bold,
+                            color: _textColor,
+                          ),
+                        ),
+                        Positioned(
+                          right: 0,
+                          child: IconButton(
+                            tooltip: 'Refresh data',
+                            onPressed: _isLoading ? null : _loadData,
+                            icon: Icon(
+                              Icons.refresh,
+                              color: _isLoading
+                                  ? _secondaryTextColor.withOpacity(0.5)
+                                  : Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Positioned(
-                    right: 0,
-                    child: IconButton(
-                      tooltip: 'Refresh data',
-                      onPressed: _isLoading ? null : _loadData,
-                      icon: Icon(
-                        Icons.refresh,
-                        color: _isLoading
-                            ? _secondaryTextColor.withOpacity(0.5)
-                            : Theme.of(context).colorScheme.primary,
-                      ),
+                  // Graph is intentionally the first section of the page.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) =>
+                          _buildCurrentWorkloadGraph(
+                            constraints.maxWidth < 700,
+                          ),
                     ),
                   ),
-                ],
-              ),
-            ),
-            // Graph is intentionally the first section of the page.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: LayoutBuilder(
-                builder: (context, constraints) =>
-                    _buildCurrentWorkloadGraph(
-                      constraints.maxWidth < 700,
-                    ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            /*Padding(
+                  const SizedBox(height: 16),
+                  /*Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
                 children: [
@@ -2286,9 +2393,9 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                 ],
               ),
             ),*/
-          ],
-        ),
-      ),
+                ],
+              ),
+            ),
     );
   }
 
@@ -2317,8 +2424,9 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
         const SizedBox(height: 3),
         PopupMenuButton<String>(
           onSelected: (selectedValue) async {
-            final valueToSave =
-            selectedValue.trim().isEmpty ? null : selectedValue.trim();
+            final valueToSave = selectedValue.trim().isEmpty
+                ? null
+                : selectedValue.trim();
 
             await _updateTrackingAssignment(
               order: order,
@@ -2367,10 +2475,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
             ),
           ),
           itemBuilder: (context) => [
-            const PopupMenuItem<String>(
-              value: '',
-              child: Text('Clear'),
-            ),
+            const PopupMenuItem<String>(value: '', child: Text('Clear')),
             ..._allEmployees.map((employee) {
               final isSelected = _samePerson(currentValue, employee.fullName);
 
@@ -2449,15 +2554,13 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     // browser, instead of the Supabase auth email or a generic page name.
     String? browserEmployeeName;
     try {
-      browserEmployeeName =
-      html.window.localStorage['remembered_username'];
+      browserEmployeeName = html.window.localStorage['remembered_username'];
     } catch (_) {
       browserEmployeeName = null;
     }
 
     final loggedInEmployee = widget.loggedInEmployee;
-    final changedBy =
-    browserEmployeeName?.isNotEmpty == true
+    final changedBy = browserEmployeeName?.isNotEmpty == true
         ? browserEmployeeName!
         : loggedInEmployee?.fullName.trim().isNotEmpty == true
         ? loggedInEmployee!.fullName.trim()
@@ -2597,8 +2700,14 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
 
   Widget _buildDepartmentCard(String department, List<EmployeeAuth> employees) {
     final color = _getDepartmentColor(department);
-    final totalWorkload = employees.fold(0, (sum, emp) => sum + _getEmployeeTasks(emp).length);
-    final totalCompleted = employees.fold(0, (sum, emp) => sum + _getEmployeeCompleted(emp));
+    final totalWorkload = employees.fold(
+      0,
+      (sum, emp) => sum + _getEmployeeTasks(emp).length,
+    );
+    final totalCompleted = employees.fold(
+      0,
+      (sum, emp) => sum + _getEmployeeCompleted(emp),
+    );
 
     return Card(
       color: _cardColor,
@@ -2611,18 +2720,33 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
       child: ExpansionTile(
         leading: Container(
           padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
           child: Icon(_getDepartmentIcon(department), color: color, size: 24),
         ),
-        title: Text(department, style: GoogleFonts.cairo(fontSize: 16, fontWeight: FontWeight.w600, color: _textColor)),
-        subtitle: Row(children: [
-          _buildBadge('${employees.length} Employees', color),
-          const SizedBox(width: 8),
-          _buildBadge('$totalWorkload Tasks', Colors.blue),
-          const SizedBox(width: 8),
-          _buildBadge('$totalCompleted Done', Colors.green),
-        ]),
-        childrenPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        title: Text(
+          department,
+          style: GoogleFonts.cairo(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: _textColor,
+          ),
+        ),
+        subtitle: Row(
+          children: [
+            _buildBadge('${employees.length} Employees', color),
+            const SizedBox(width: 8),
+            _buildBadge('$totalWorkload Tasks', Colors.blue),
+            const SizedBox(width: 8),
+            _buildBadge('$totalCompleted Done', Colors.green),
+          ],
+        ),
+        childrenPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 8,
+        ),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Divider(color: _borderColor),
@@ -2641,7 +2765,9 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
     final masterDataCount = _getEmployeeStatusCount(employee, 'Master Data');
 
     final completed = doneCount + taskDoneCount + planningCount;
-    final progress = tasks.isNotEmpty ? (completed / tasks.length * 100).round() : 0;
+    final progress = tasks.isNotEmpty
+        ? (completed / tasks.length * 100).round()
+        : 0;
 
     return GestureDetector(
       onTap: () => _showEmployeeTasks(employee, deptColor),
@@ -2658,26 +2784,44 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
             CircleAvatar(
               radius: 18,
               backgroundColor: deptColor.withOpacity(0.2),
-              child: Text(employee.initials, style: GoogleFonts.cairo(fontSize: 12, fontWeight: FontWeight.w600, color: deptColor)),
+              child: Text(
+                employee.initials,
+                style: GoogleFonts.cairo(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: deptColor,
+                ),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(children: [
-                    Text(_displayEmployeeName(employee.fullName), style: GoogleFonts.cairo(fontSize: 13, fontWeight: FontWeight.w600, color: _textColor)),
-                    if (employee.role != null) ...[
-                      const SizedBox(width: 8),
-                      _buildBadge(employee.role!, Colors.purple),
+                  Row(
+                    children: [
+                      Text(
+                        _displayEmployeeName(employee.fullName),
+                        style: GoogleFonts.cairo(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _textColor,
+                        ),
+                      ),
+                      if (employee.role != null) ...[
+                        const SizedBox(width: 8),
+                        _buildBadge(employee.role!, Colors.purple),
+                      ],
                     ],
-                  ]),
+                  ),
                   const SizedBox(height: 6),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: LinearProgressIndicator(
                       value: progress / 100,
-                      backgroundColor: _isDark ? Colors.grey.withOpacity(0.2) : Colors.grey.withOpacity(0.1),
+                      backgroundColor: _isDark
+                          ? Colors.grey.withOpacity(0.2)
+                          : Colors.grey.withOpacity(0.1),
                       valueColor: AlwaysStoppedAnimation<Color>(deptColor),
                       minHeight: 6,
                     ),
@@ -2689,36 +2833,31 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text('${tasks.length} tasks', style: GoogleFonts.cairo(fontSize: 12, fontWeight: FontWeight.w600, color: _textColor)),
+                Text(
+                  '${tasks.length} tasks',
+                  style: GoogleFonts.cairo(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _textColor,
+                  ),
+                ),
                 Text(
                   'Done: $doneCount',
-                  style: GoogleFonts.cairo(
-                    fontSize: 10,
-                    color: Colors.green,
-                  ),
+                  style: GoogleFonts.cairo(fontSize: 10, color: Colors.green),
                 ),
 
                 Text(
                   'Task Done: $taskDoneCount',
-                  style: GoogleFonts.cairo(
-                    fontSize: 10,
-                    color: Colors.blue,
-                  ),
+                  style: GoogleFonts.cairo(fontSize: 10, color: Colors.blue),
                 ),
 
                 Text(
                   'Planning: $planningCount',
-                  style: GoogleFonts.cairo(
-                    fontSize: 10,
-                    color: Colors.orange,
-                  ),
+                  style: GoogleFonts.cairo(fontSize: 10, color: Colors.orange),
                 ),
                 Text(
                   'Master Data: $masterDataCount',
-                  style: GoogleFonts.cairo(
-                    fontSize: 10,
-                    color: Colors.teal,
-                  ),
+                  style: GoogleFonts.cairo(fontSize: 10, color: Colors.teal),
                 ),
                 Icon(Icons.chevron_right, size: 16, color: _secondaryTextColor),
               ],
@@ -2751,13 +2890,11 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
 
       final dateOnly = _dateOnly(completionDate);
 
-      if (_startDate != null &&
-          dateOnly.isBefore(_dateOnly(_startDate!))) {
+      if (_startDate != null && dateOnly.isBefore(_dateOnly(_startDate!))) {
         continue;
       }
 
-      if (_endDate != null &&
-          dateOnly.isAfter(_dateOnly(_endDate!))) {
+      if (_endDate != null && dateOnly.isAfter(_dateOnly(_endDate!))) {
         continue;
       }
 
@@ -2863,39 +3000,39 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
             Expanded(
               child: completedTasks.isEmpty
                   ? Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.check_circle_outline,
-                      size: 60,
-                      color: _secondaryTextColor,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No completed orders in this period',
-                      style: GoogleFonts.cairo(
-                        color: _secondaryTextColor,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.check_circle_outline,
+                            size: 60,
+                            color: _secondaryTextColor,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'No completed orders in this period',
+                            style: GoogleFonts.cairo(
+                              color: _secondaryTextColor,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-              )
+                    )
                   : ListView.builder(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                itemCount: completedTasks.length,
-                itemBuilder: (context, index) {
-                  final task = completedTasks[index];
-                  return _buildCompletedTaskCard(
-                    task,
-                    deptColor,
-                    employee,
-                  );
-                },
-              ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      itemCount: completedTasks.length,
+                      itemBuilder: (context, index) {
+                        final task = completedTasks[index];
+                        return _buildCompletedTaskCard(
+                          task,
+                          deptColor,
+                          employee,
+                        );
+                      },
+                    ),
             ),
           ],
         ),
@@ -2919,7 +3056,11 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
   }
 
   // Completed task card - opens OrderTrackingPage on tap
-  Widget _buildCompletedTaskCard(SAPMainOrder task, Color deptColor, EmployeeAuth employee) {
+  Widget _buildCompletedTaskCard(
+    SAPMainOrder task,
+    Color deptColor,
+    EmployeeAuth employee,
+  ) {
     return Card(
       color: _cardColor,
       margin: const EdgeInsets.only(bottom: 8),
@@ -2933,9 +3074,7 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
           Navigator.pop(context);
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => OrderTrackingPage(order: task),
-            ),
+            MaterialPageRoute(builder: (_) => OrderTrackingPage(order: task)),
           );
         },
         borderRadius: BorderRadius.circular(10),
@@ -2948,22 +3087,35 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      task.description.isNotEmpty ? task.description : 'No description',
-                      style: GoogleFonts.cairo(fontSize: 13, fontWeight: FontWeight.w600, color: _textColor),
+                      task.description.isNotEmpty
+                          ? task.description
+                          : 'No description',
+                      style: GoogleFonts.cairo(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _textColor,
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.green.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       'Done',
-                      style: GoogleFonts.cairo(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.green),
+                      style: GoogleFonts.cairo(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.green,
+                      ),
                     ),
                   ),
                 ],
@@ -2979,9 +3131,15 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  _buildTaskInfo(Icons.inventory_2, 'QTY: ${task.quantity} ${task.unitOfMeasure}'),
+                  _buildTaskInfo(
+                    Icons.inventory_2,
+                    'QTY: ${task.quantity} ${task.unitOfMeasure}',
+                  ),
                   const SizedBox(width: 12),
-                  _buildTaskInfo(Icons.attach_money, '\$${_formatNumber(task.value)}'),
+                  _buildTaskInfo(
+                    Icons.attach_money,
+                    '\$${_formatNumber(task.value)}',
+                  ),
                 ],
               ),
               const SizedBox(height: 4),
@@ -2991,7 +3149,11 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
                   const SizedBox(width: 12),
                   _buildTaskInfo(Icons.person, task.customerName),
                   const Spacer(),
-                  Icon(Icons.chevron_right, size: 16, color: _secondaryTextColor),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: _secondaryTextColor,
+                  ),
                 ],
               ),
             ],
@@ -3037,9 +3199,12 @@ class _DepartmentTrackingPageState extends State<DepartmentTrackingPage> {
       ),
       child: Text(
         text,
-        style: GoogleFonts.cairo(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+        style: GoogleFonts.cairo(
+          fontSize: 11,
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
 }
-
