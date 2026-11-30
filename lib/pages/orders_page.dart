@@ -9581,6 +9581,7 @@ class _OrdersPageState extends State<OrdersPage> {
       ],
       'الادارة الهندسه': [
         'Master Data',
+        'Drawing Submittal',
       ],
       'ادارة تصميم المنتجات': [
         'Master Data',
