@@ -745,7 +745,7 @@ class _AutoRefreshManagerState extends State<AutoRefreshManager> {
 
     // Show the refresh warning after 1 hours.
     _refreshTimer = Timer(
-      const Duration(hours: 1),
+      const Duration(minutes: 45),
       _showRefreshWarning,
     );
   }
