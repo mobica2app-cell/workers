@@ -3909,40 +3909,34 @@ class _OrdersPageState extends State<OrdersPage> {
       return;
     }
 
-    final isHeader =
-        order.responsibleEngineer?.trim().toLowerCase() == 'header';
     final isNoBodyDestination =
     _isNoBodyDestination(oldStatus, newStatus);
 
-    // Only Header rows can bypass the transition/assignment rules.
-    // A Header keeps Responsible Engineer = "header".
-    if (!isHeader) {
-      // A "(no body)" destination requires Responsible Engineer = "No One".
-      if (isNoBodyDestination &&
-          order.responsibleEngineer?.trim().toLowerCase() != 'no one') {
-        _showYellowWarning(
-          '⚠️ This status is for orders with no body. Assign Responsible Engineer to "No One" first.',
-        );
-        return;
-      }
+    // Header rows follow the same no-body and Responsible Engineer checks
+    // as every other order. The value "header" counts as an assignment.
+    if (isNoBodyDestination &&
+        order.responsibleEngineer?.trim().toLowerCase() != 'no one') {
+      _showYellowWarning(
+        '⚠️ This status is for orders with no body. Assign Responsible Engineer to "No One" first.',
+      );
+      return;
+    }
 
-      // Normal status changes still require a Responsible Engineer,
-      // except when the CURRENT status is Imported or Automated.
-      final requiresResponsibleEngineer =
-      _statusRequiresResponsibleEngineer(order.status);
+    // Normal status changes still require a Responsible Engineer,
+    // except when the CURRENT status is Imported or Automated.
+    final requiresResponsibleEngineer =
+    _statusRequiresResponsibleEngineer(order.status);
 
-      if (requiresResponsibleEngineer && !_hasResponsibleEngineer(order)) {
-        _showYellowWarning(
-          '⚠️ To change status to "$newStatus", you must assign a Responsible Engineer first.',
-        );
-        return;
-      }
+    if (requiresResponsibleEngineer && !_hasResponsibleEngineer(order)) {
+      _showYellowWarning(
+        '⚠️ To change status to "$newStatus", you must assign a Responsible Engineer first.',
+      );
+      return;
     }
 
     // Head/Manager and Data Entry users can send eligible orders to Planning.
     if (newStatus.trim().toLowerCase() == 'planning' &&
-        !(_isHedOrManager || _isDataEntry) &&
-        !isHeader) {
+        !(_isHedOrManager || _isDataEntry)) {
       _showYellowWarning(
         'Sorry, only Head, Manager, or Data Entry can send orders to Planning.',
       );
@@ -4018,11 +4012,6 @@ class _OrdersPageState extends State<OrdersPage> {
       }
 
       final invalidTransition = selectedOrders.where((selectedOrder) {
-        final selectedIsHeader =
-            selectedOrder.responsibleEngineer?.trim().toLowerCase() == 'header';
-
-        if (selectedIsHeader) return false;
-
         final currentlyArchived = _archivedOrderIds.contains(selectedOrder.id);
         final targetArchived = widget.sapService.isArchivedStatus(newStatus);
         final returningToActive = currentlyArchived && !targetArchived;
@@ -4040,11 +4029,6 @@ class _OrdersPageState extends State<OrdersPage> {
       }
 
       final invalidNoBody = selectedOrders.where((selectedOrder) {
-        final selectedIsHeader =
-            selectedOrder.responsibleEngineer?.trim().toLowerCase() == 'header';
-
-        if (selectedIsHeader) return false;
-
         return _isNoBodyDestination(selectedOrder.status, newStatus) &&
             selectedOrder.responsibleEngineer?.trim().toLowerCase() != 'no one';
       }).toList();
@@ -4058,11 +4042,6 @@ class _OrdersPageState extends State<OrdersPage> {
       }
 
       final invalidEngineer = selectedOrders.where((selectedOrder) {
-        final selectedIsHeader =
-            selectedOrder.responsibleEngineer?.trim().toLowerCase() == 'header';
-
-        if (selectedIsHeader) return false;
-
         return _statusRequiresResponsibleEngineer(selectedOrder.status) &&
             !_hasResponsibleEngineer(selectedOrder);
       }).toList();
@@ -4094,11 +4073,8 @@ class _OrdersPageState extends State<OrdersPage> {
           continue;
         }
 
-        final selectedIsHeader =
-            selectedOrder.responsibleEngineer?.trim().toLowerCase() == 'header';
-
-        // Header can move anywhere allowed and remains "header".
-        // No-body orders must remain assigned to No One.
+        // Keep the Responsible Engineer value unchanged during status changes.
+        // Header rows now use the same transition rules as every other order.
         try {
           if (targetArchived) {
             if (currentlyArchived) {
@@ -9628,17 +9604,7 @@ class _OrdersPageState extends State<OrdersPage> {
           .toList();
     }
 
-    final isHeader =
-        order.responsibleEngineer?.trim().toLowerCase() == 'header';
-
-    // Header rows can move anywhere, except the permanently locked
-    // statuses which cannot be moved FROM.
-    if (isHeader) {
-      // A header can move to any status. If its CURRENT status is
-      // Done/Task Done/Planning, _isOrderLocked() still prevents moving it.
-      return List<String>.from(_allStatuses);
-    }
-
+    // Header rows use the same explicit transition map as every other order.
     const transitions = <String, List<String>>{
       'drawing submittal': [
         'Approval',
