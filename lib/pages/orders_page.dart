@@ -66,8 +66,10 @@ class _OrdersPageState extends State<OrdersPage> {
   // the complete dataset for every field changed in a bulk operation.
   RealtimeChannel? _ordersRealtimeChannel;
   Timer? _realtimeRefreshTimer;
+  Timer? _fallbackOrdersSyncTimer;
   bool _isRealtimeRefreshRunning = false;
   bool _realtimeRefreshPending = false;
+  int _ordersSnapshotVersion = 0;
   String _searchQuery = '';
   List<SAPMainOrder>? _searchResults;
   Timer? _searchDebounce;
@@ -699,8 +701,9 @@ class _OrdersPageState extends State<OrdersPage> {
   void _subscribeToLiveChanges() {
     final supabase = Supabase.instance.client;
 
-    // Orders and employee names are stored in these public tables.
-    // Any insert/update/delete from another browser triggers a quiet refresh.
+    // Realtime is the fast path. The periodic snapshot sync below is a
+    // fallback for browser sleep, dropped WebSocket connections, or missed
+    // Postgres change events.
     _ordersRealtimeChannel = supabase
         .channel('orders-page-live-${widget.loggedInEmployee?.id ?? 'guest'}')
       ..onPostgresChanges(
@@ -724,10 +727,24 @@ class _OrdersPageState extends State<OrdersPage> {
       ..subscribe();
   }
 
+  void _startFallbackOrdersSync() {
+    _fallbackOrdersSyncTimer?.cancel();
+    // Realtime remains the immediate path; this catches events that are
+    // missed while the browser/device sleeps or the socket reconnects.
+    _fallbackOrdersSyncTimer = Timer.periodic(
+      const Duration(seconds: 12),
+          (_) => _scheduleRealtimeRefresh(),
+    );
+  }
+
   void _scheduleRealtimeRefresh() {
     _realtimeRefreshTimer?.cancel();
-    _realtimeRefreshTimer = Timer(const Duration(milliseconds: 700), () async {
+    _realtimeRefreshTimer = Timer(const Duration(milliseconds: 500), () async {
       if (!mounted) return;
+      if (!_initialLoadDone) {
+        _realtimeRefreshPending = true;
+        return;
+      }
       if (_isRealtimeRefreshRunning) {
         _realtimeRefreshPending = true;
         return;
@@ -735,8 +752,11 @@ class _OrdersPageState extends State<OrdersPage> {
 
       _isRealtimeRefreshRunning = true;
       try {
-        // Do not show the full-page loading indicator for background updates.
-        await _loadAllDataOnce(showLoading: false);
+        if (widget.approvalTrackingMode) {
+          await _loadAllDataOnce(showLoading: false);
+        } else {
+          await _refreshOrdersSnapshot();
+        }
 
         if (!mounted) return;
         final query = _searchQuery.trim();
@@ -744,7 +764,9 @@ class _OrdersPageState extends State<OrdersPage> {
           _scheduleSearchAllOrders(query);
         }
       } catch (e, stack) {
-        debugPrint('Realtime Orders refresh failed: $e\n$stack');
+        // Keep the last known-good UI. A temporary fetch failure must never
+        // replace the visible order list with an empty list.
+        debugPrint('Orders background sync failed: $e\\n$stack');
       } finally {
         _isRealtimeRefreshRunning = false;
         if (mounted && _realtimeRefreshPending) {
@@ -755,10 +777,84 @@ class _OrdersPageState extends State<OrdersPage> {
     });
   }
 
+  Future<List<SAPMainOrder>> _fetchOrdersTable(
+      String table, {
+        int? limit,
+        String orderBy = 'created_at',
+      }) async {
+    final client = Supabase.instance.client;
+    final result = <SAPMainOrder>[];
+    const pageSize = 1000;
+    var offset = 0;
+
+    while (true) {
+      var query = client
+          .from(table)
+          .select('*')
+          .order(orderBy, ascending: orderBy == 'order_date');
+      final rows = await query.range(
+        offset,
+        offset + (limit == null ? pageSize : (limit - offset).clamp(1, pageSize).toInt()) - 1,
+      );
+      final batch = (rows as List)
+          .map((row) => SAPMainOrder.fromJson(Map<String, dynamic>.from(row)))
+          .toList();
+      result.addAll(batch);
+
+      if (batch.isEmpty || batch.length < pageSize ||
+          (limit != null && result.length >= limit)) {
+        break;
+      }
+      offset += batch.length;
+    }
+
+    return result;
+  }
+
+  Future<void> _refreshOrdersSnapshot() async {
+    // A version guard prevents an older snapshot from overwriting a newer
+    // snapshot if another refresh is triggered while queries are in flight.
+    final version = ++_ordersSnapshotVersion;
+    final activeFuture = _fetchOrdersTable('sap_main_orders', orderBy: 'order_date');
+    final archivedFuture = _fetchOrdersTable('sap_done_orders', limit: 200);
+    final employeesFuture =
+    EmployeeAuthService(Supabase.instance.client).getAllEmployees();
+
+    final results = await Future.wait<dynamic>([
+      activeFuture,
+      archivedFuture,
+      employeesFuture,
+    ]);
+    if (!mounted || version != _ordersSnapshotVersion) return;
+
+    final activeOrders = results[0] as List<SAPMainOrder>;
+    final archivedOrders = results[1] as List<SAPMainOrder>;
+    final employees = results[2] as List<EmployeeAuth>;
+
+    setState(() {
+      _allEmployees = employees.isNotEmpty ? employees : _allEmployees;
+      _archivedOrderIds
+        ..clear()
+        ..addAll(archivedOrders.map((order) => order.id));
+      _allOrders = [...activeOrders, ...archivedOrders];
+      _orderIndexMap = {
+        for (int i = 0; i < _allOrders.length; i++) _allOrders[i]: i,
+      };
+      _rebuildGroups();
+    });
+  }
+
   Future<void> _initializePageData() async {
     // Start loading the main orders immediately; factory labels can load in parallel.
     unawaited(_loadFactoryNames());
     await _loadAllDataOnce();
+
+    if (!mounted) return;
+    _startFallbackOrdersSync();
+    if (_realtimeRefreshPending) {
+      _realtimeRefreshPending = false;
+      _scheduleRealtimeRefresh();
+    }
 
     // Both Orders routes use one combined table; do not load a separate
     // embedded Done Orders section below the main table.
@@ -771,6 +867,7 @@ class _OrdersPageState extends State<OrdersPage> {
     _rightVerticalScrollController.dispose();
     _searchDebounce?.cancel();
     _realtimeRefreshTimer?.cancel();
+    _fallbackOrdersSyncTimer?.cancel();
     final realtimeChannel = _ordersRealtimeChannel;
     _ordersRealtimeChannel = null;
     if (realtimeChannel != null) {
@@ -3210,7 +3307,6 @@ class _OrdersPageState extends State<OrdersPage> {
         _orderIndexMap = {
           for (var i = 0; i < orders.length; i++) orders[i]: i,
         };
-        _initialLoadDone = true;
         _isLoading = false;
         _rebuildGroups();
       });
@@ -3237,7 +3333,7 @@ class _OrdersPageState extends State<OrdersPage> {
 
       // Fetch and render the main table immediately; do not wait for tracking,
       // employee metadata, or archived records before showing orders.
-      final activeOrders = await widget.sapService.getAllOrders();
+      final activeOrders = await _fetchOrdersTable('sap_main_orders', orderBy: 'order_date');
       if (!mounted) return;
       setState(() {
         _allOrders = activeOrders;
@@ -3245,7 +3341,6 @@ class _OrdersPageState extends State<OrdersPage> {
         _orderIndexMap = {
           for (int i = 0; i < activeOrders.length; i++) activeOrders[i]: i,
         };
-        _initialLoadDone = true;
         _isLoading = false;
         _rebuildGroups();
       });
@@ -3278,14 +3373,8 @@ class _OrdersPageState extends State<OrdersPage> {
 
       // Keep only the newest 200 archived rows in the normal page dataset.
       // Older archived rows are fetched from both tables only when searching.
-      final archivedRows = await supabase
-          .from('sap_done_orders')
-          .select('*')
-          .order('created_at', ascending: false)
-          .limit(200);
-      final recentArchived = (archivedRows as List)
-          .map((row) => SAPMainOrder.fromJson(Map<String, dynamic>.from(row)))
-          .toList();
+      final recentArchived =
+      await _fetchOrdersTable('sap_done_orders', limit: 200);
       if (!mounted) return;
       setState(() {
         _archivedOrderIds
@@ -3296,11 +3385,19 @@ class _OrdersPageState extends State<OrdersPage> {
           for (int i = 0; i < _allOrders.length; i++) _allOrders[i]: i,
         };
         _rebuildGroups();
+        _initialLoadDone = true;
+        _isLoading = false;
       });
       print('✅ Loaded ${activeOrders.length} active + '
           '${recentArchived.length} recent archived orders.');
-    } catch (e) {
-      setState(() => _isLoading = false);
+    } catch (e, stack) {
+      debugPrint('Initial Orders load failed: $e\\n$stack');
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _initialLoadDone = true;
+        });
+      }
     }
   }
 
@@ -4719,7 +4816,10 @@ class _OrdersPageState extends State<OrdersPage> {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const EmployeeManagementPage()),
-    ).then((_) => _loadAllDataOnce());
+    ).then((_) {
+      if (!mounted) return;
+      _scheduleRealtimeRefresh();
+    });
   }
 
   // Navigate to OrderTrackingPage (heads, managers, and Data Entry)
@@ -4736,7 +4836,11 @@ class _OrdersPageState extends State<OrdersPage> {
   // was searching, refresh the all-orders search results too; otherwise the
   // table could keep showing the pre-restore status from its search cache.
   Future<void> _refreshAfterTracking() async {
-    await _loadAllDataOnce();
+    try {
+      await _refreshOrdersSnapshot();
+    } catch (e, stack) {
+      debugPrint('Refresh after order tracking failed: $e\\n$stack');
+    }
     if (!mounted) return;
 
     final query = _searchQuery.trim();
