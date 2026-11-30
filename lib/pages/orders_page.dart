@@ -2002,14 +2002,19 @@ class _OrdersPageState extends State<OrdersPage> {
       ),
     );
 
-    if (newValue != null && newValue.isNotEmpty) {
+    if (newValue != null) {
       setState(() => _isLoading = true);
       final supabase = Supabase.instance.client;
       int updated = 0;
       int skipped = 0;
 
       dynamic parsedValue = newValue;
-      if (field == 'quantity') {
+      if ((field == 'responsible_engineer' ||
+          field == 'reviewer' ||
+          field == 'correspondence_engineer') &&
+          newValue.trim().isEmpty) {
+        parsedValue = null;
+      } else if (field == 'quantity') {
         parsedValue = double.tryParse(newValue.replaceAll(',', '')) ?? 0;
       } else if (field == 'value') {
         parsedValue =
@@ -2022,8 +2027,15 @@ class _OrdersPageState extends State<OrdersPage> {
       for (var orderId in _selectedRowsIds) {
         final order = _allOrders.where((o) => o.id == orderId).firstOrNull;
         if (order != null) {
-          // Skip locked orders
+          // Skip locked orders.
           if (_isOrderLocked(order)) {
+            skipped++;
+            continue;
+          }
+
+          if (field == 'responsible_engineer' &&
+              parsedValue == null &&
+              !_canClearResponsibleEngineer(order.status)) {
             skipped++;
             continue;
           }
@@ -2445,7 +2457,27 @@ class _OrdersPageState extends State<OrdersPage> {
                       ),
                       style: GoogleFonts.cairo(fontSize: 12),
                     ),
-                    const SizedBox(height: 10),
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      leading: const CircleAvatar(
+                        radius: 16,
+                        child: Icon(Icons.person_off_outlined, size: 16),
+                      ),
+                      title: Text(
+                        'Not assigned (clear)',
+                        style: GoogleFonts.cairo(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onTap: () => Navigator.pop(dialogContext, ''),
+                    ),
+                    const Divider(height: 1),
+                    const SizedBox(height: 4),
                     Expanded(
                       child: filteredEmployees.isEmpty
                           ? Center(
@@ -2572,6 +2604,7 @@ class _OrdersPageState extends State<OrdersPage> {
     // comes before the "No One" lock so those statuses can also be cleared.
     if (field == 'responsible_engineer' &&
         (newValue == null || newValue.trim().isEmpty) &&
+        _selectedRowsIds.length <= 1 &&
         !_canClearResponsibleEngineer(order.status)) {
       _showYellowWarning(
         '⚠️ Responsible Engineer cannot be empty for this order.',
@@ -2606,8 +2639,17 @@ class _OrdersPageState extends State<OrdersPage> {
             continue;
           }
 
-          // Skip locked orders
+          // Skip locked orders.
           if (_isOrderLocked(selectedOrder)) {
+            skipped++;
+            continue;
+          }
+
+          // When clearing Responsible Engineer across a multi-selection,
+          // clear every eligible selected row and leave ineligible rows intact.
+          if (field == 'responsible_engineer' &&
+              (newValue == null || newValue.trim().isEmpty) &&
+              !_canClearResponsibleEngineer(selectedOrder.status)) {
             skipped++;
             continue;
           }
@@ -3680,12 +3722,17 @@ class _OrdersPageState extends State<OrdersPage> {
     final normalized = currentStatus.trim().toLowerCase();
     return normalized == 'drawing submittal' ||
         normalized == 'imported' ||
-        normalized == 'automated';
+        normalized == 'automated' ||
+        normalized == 'الادارة الهندسه';
   }
 
   bool _statusRequiresResponsibleEngineer(String currentStatus) {
     final normalized = currentStatus.trim().toLowerCase();
-    return normalized != 'imported' && normalized != 'automated';
+    // Orders in the Engineering Administration section may remain unassigned
+    // and can still be transferred to Master Data.
+    return normalized != 'imported' &&
+        normalized != 'automated' &&
+        normalized != 'الادارة الهندسه';
   }
 
   bool _hasResponsibleEngineer(SAPMainOrder order) {
@@ -9275,7 +9322,12 @@ class _OrdersPageState extends State<OrdersPage> {
     int skipped = 0;
 
     dynamic parsedValue = newValue;
-    if (field == 'quantity') {
+    if ((field == 'responsible_engineer' ||
+        field == 'reviewer' ||
+        field == 'correspondence_engineer') &&
+        newValue.trim().isEmpty) {
+      parsedValue = null;
+    } else if (field == 'quantity') {
       parsedValue = double.tryParse(newValue.replaceAll(',', '')) ?? 0;
     } else if (field == 'value') {
       parsedValue =
@@ -9286,8 +9338,15 @@ class _OrdersPageState extends State<OrdersPage> {
     for (var orderId in targetIds) {
       final order = availableOrders[orderId];
       if (order != null) {
-        // Skip locked orders
+        // Skip locked orders.
         if (_isOrderLocked(order)) {
+          skipped++;
+          continue;
+        }
+
+        if (field == 'responsible_engineer' &&
+            parsedValue == null &&
+            !_canClearResponsibleEngineer(order.status)) {
           skipped++;
           continue;
         }
