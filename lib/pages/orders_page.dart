@@ -691,8 +691,32 @@ class _OrdersPageState extends State<OrdersPage> {
   }
 
   @override
+  bool _shiftKeyPressed = false;
+
+  bool _handleOrdersPageKeyEvent(KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
+        event.logicalKey == LogicalKeyboardKey.shiftRight) {
+      if (event is KeyDownEvent) {
+        _shiftKeyPressed = true;
+      } else if (event is KeyUpEvent) {
+        _shiftKeyPressed = false;
+      }
+    }
+
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        _selectedRowsIds.isNotEmpty &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      _clearSelection();
+    }
+
+    // Do not consume the event; other controls retain their normal behavior.
+    return false;
+  }
+
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_handleOrdersPageKeyEvent);
     _loadStatusesFromStorage();
     _initializePageData();
     _subscribeToLiveChanges();
@@ -862,6 +886,7 @@ class _OrdersPageState extends State<OrdersPage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleOrdersPageKeyEvent);
     _horizontalScrollController.dispose();
     _leftVerticalScrollController.dispose();
     _rightVerticalScrollController.dispose();
@@ -4554,13 +4579,15 @@ class _OrdersPageState extends State<OrdersPage> {
     final visibleOrders = _flatList.whereType<SAPMainOrder>().toList();
     final clickedIndex = visibleOrders.indexWhere((o) => o.id == order.id);
 
-    final shiftPressed =
+    // Use the global modifier state so Shift is detected even when focus is
+    // currently inside search, an inline editor, or another child widget.
+    final shiftPressed = _shiftKeyPressed ||
         HardwareKeyboard.instance.logicalKeysPressed.contains(
           LogicalKeyboardKey.shiftLeft,
         ) ||
-            HardwareKeyboard.instance.logicalKeysPressed.contains(
-              LogicalKeyboardKey.shiftRight,
-            );
+        HardwareKeyboard.instance.logicalKeysPressed.contains(
+          LogicalKeyboardKey.shiftRight,
+        );
 
     final anchorIndex = _lastSelectedOrderId == null
         ? -1
@@ -4569,27 +4596,27 @@ class _OrdersPageState extends State<OrdersPage> {
     );
 
     setState(() {
-      if (shiftPressed &&
-          anchorIndex != -1 &&
-          clickedIndex != -1) {
+      if (shiftPressed && anchorIndex != -1 && clickedIndex != -1) {
         final startIndex =
         anchorIndex < clickedIndex ? anchorIndex : clickedIndex;
         final endIndex =
         anchorIndex > clickedIndex ? anchorIndex : clickedIndex;
 
-        // Select every row between the anchor and clicked row,
-        // following exactly the order shown on screen.
+        // Add the complete visible range; keep the original anchor so repeated
+        // Shift-clicks continue extending from the first selected row.
         for (int i = startIndex; i <= endIndex; i++) {
           _selectedRowsIds.add(visibleOrders[i].id);
         }
-      } else if (_selectedRowsIds.contains(order.id)) {
-        _selectedRowsIds.remove(order.id);
       } else {
-        _selectedRowsIds.add(order.id);
-      }
+        if (_selectedRowsIds.contains(order.id)) {
+          _selectedRowsIds.remove(order.id);
+        } else {
+          _selectedRowsIds.add(order.id);
+        }
 
-      // The clicked row becomes the new Shift anchor.
-      _lastSelectedOrderId = order.id;
+        // A normal click establishes a new anchor. Shift-click preserves it.
+        _lastSelectedOrderId = order.id;
+      }
     });
   }
 
@@ -5598,47 +5625,40 @@ class _OrdersPageState extends State<OrdersPage> {
   // ==================== BUILD ====================
   @override
   Widget build(BuildContext context) {
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): _clearSelection,
-      },
-      child: Focus(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // Mobile gets a purpose-built card interface; desktop keeps the
-            // existing data-dense table and its full toolbar.
-            if (constraints.maxWidth < 700) {
-              return _buildMobileOrdersPage();
-            }
-            return Column(
-              children: [
-                _buildTopBar(),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(18),
-                    color: _backgroundColor,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 8),
-                        if (_selectedRowsIds.isNotEmpty) _buildSelectionToolbar(),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              Expanded(child: _buildTableContainer()),
-                              const SizedBox(height: 10),
-                            ],
-                          ),
-                        ),
-                      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Mobile gets a purpose-built card interface; desktop keeps the
+        // existing data-dense table and its full toolbar.
+        if (constraints.maxWidth < 700) {
+          return _buildMobileOrdersPage();
+        }
+        return Column(
+          children: [
+            _buildTopBar(),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(18),
+                color: _backgroundColor,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 8),
+                    if (_selectedRowsIds.isNotEmpty) _buildSelectionToolbar(),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Expanded(child: _buildTableContainer()),
+                          const SizedBox(height: 10),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            );
-          },
-        ),
-      ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
