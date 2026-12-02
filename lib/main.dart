@@ -602,7 +602,7 @@ class _DevToolsGuardState extends State<DevToolsGuard> {
     super.initState();
     _checkTimer = Timer.periodic(
       const Duration(milliseconds: 100),
-      (_) => _checkDevToolsStatus(),
+          (_) => _checkDevToolsStatus(),
     );
     _checkDevToolsStatus();
   }
@@ -733,60 +733,91 @@ class AutoRefreshManager extends StatefulWidget {
 }
 
 class _AutoRefreshManagerState extends State<AutoRefreshManager> {
-  Timer? _refreshTimer;
-  Timer? _countdownTimer;
+  static const Duration _refreshInterval = Duration(minutes: 45);
+  static const Duration _warningDuration = Duration(seconds: 30);
+
+  Timer? _scheduleTimer;
+  DateTime? _refreshAt;
+  DateTime? _reloadAt;
 
   bool _showWarning = false;
+  bool _isReloading = false;
   int _secondsLeft = 30;
 
   @override
   void initState() {
     super.initState();
 
-    // Show the refresh warning after 1 hours.
-    _refreshTimer = Timer(
-      const Duration(minutes: 45),
-      _showRefreshWarning,
+    // Use wall-clock deadlines rather than counting timer ticks. Chrome may
+    // throttle timers while minimized, but the deadline itself keeps passing.
+    _refreshAt = DateTime.now().add(_refreshInterval);
+
+    // Check regularly while active. If Chrome throttles this timer in the
+    // background, the visibility event below checks the elapsed time on resume.
+    _scheduleTimer = Timer.periodic(
+      const Duration(seconds: 1),
+          (_) => _checkRefreshSchedule(),
+    );
+
+    html.document.addEventListener(
+      'visibilitychange',
+      _handleVisibilityChange,
     );
   }
 
-  void _showRefreshWarning() {
-    if (!mounted) return;
+  void _handleVisibilityChange(html.Event event) {
+    // If the browser suspended this page, catch up immediately when it returns.
+    _checkRefreshSchedule();
+  }
 
-    setState(() {
-      _showWarning = true;
-      _secondsLeft = 30;
-    });
+  void _checkRefreshSchedule() {
+    if (!mounted || _isReloading) return;
 
-    _countdownTimer?.cancel();
+    final now = DateTime.now();
+    final refreshAt = _refreshAt;
 
-    _countdownTimer = Timer.periodic(
-      const Duration(seconds: 1),
-          (timer) {
-        if (!mounted) {
-          timer.cancel();
-          return;
-        }
+    if (refreshAt == null || now.isBefore(refreshAt)) {
+      return;
+    }
 
-        if (_secondsLeft <= 1) {
-          timer.cancel();
+    // The warning's deadline is anchored to the original 45-minute deadline,
+    // not to the moment a throttled timer happens to run.
+    _reloadAt ??= refreshAt.add(_warningDuration);
 
-          // Full browser/page refresh.
-          html.window.location.reload();
-          return;
-        }
+    if (now.compareTo(_reloadAt!) >= 0) {
+      _reloadPage();
+      return;
+    }
 
-        setState(() {
-          _secondsLeft--;
-        });
-      },
-    );
+    final remaining = _reloadAt!.difference(now);
+    final remainingSeconds =
+        remaining.inSeconds + (remaining.inMilliseconds % 1000 == 0 ? 0 : 1);
+
+    if (!_showWarning || _secondsLeft != remainingSeconds) {
+      setState(() {
+        _showWarning = true;
+        _secondsLeft = remainingSeconds;
+      });
+    }
+  }
+
+  void _reloadPage() {
+    if (_isReloading) return;
+
+    _isReloading = true;
+    _scheduleTimer?.cancel();
+
+    // Full browser/page refresh.
+    html.window.location.reload();
   }
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
-    _countdownTimer?.cancel();
+    _scheduleTimer?.cancel();
+    html.document.removeEventListener(
+      'visibilitychange',
+      _handleVisibilityChange,
+    );
     super.dispose();
   }
 
@@ -880,7 +911,8 @@ class _AutoRefreshManagerState extends State<AutoRefreshManager> {
                     const SizedBox(height: 10),
 
                     LinearProgressIndicator(
-                      value: _secondsLeft / 30,
+                      value: (_secondsLeft / _warningDuration.inSeconds)
+                          .clamp(0.0, 1.0),
                     ),
                   ],
                 ),
@@ -891,7 +923,6 @@ class _AutoRefreshManagerState extends State<AutoRefreshManager> {
     );
   }
 }
-
 
 /*
 flutter clean
