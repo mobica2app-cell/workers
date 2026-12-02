@@ -54,6 +54,42 @@ class _OrdersPageState extends State<OrdersPage> {
   List<SAPMainOrder> _doneOrders = [];
   // Approval milestone values derived from order_audit_log, keyed by order ID.
   final Map<String, Map<String, String>> _approvalTrackingByOrder = {};
+  // `stat` is intentionally loaded only for Approval Tracking and is not a
+  // normal Orders-page column or part of the SAPMainOrder model.
+  final Map<String, String?> _orderStatById = <String, String?>{};
+  static const List<String> _orderStatOptions = ['عيوب', 'عينات', 'هداية'];
+
+  bool _requiresOrderStat(String contractNumber) {
+    var normalized = contractNumber.trim().toUpperCase();
+    if (normalized.startsWith('PDC')) normalized = normalized.substring(3).trim();
+    if (RegExp(r'^\d+\.0+$').hasMatch(normalized)) {
+      normalized = normalized.split('.').first;
+    }
+    normalized = normalized.replaceAll(RegExp(r'[\s_\-]'), '');
+    return RegExp(r'^\d{5}$').hasMatch(normalized);
+  }
+
+  Future<void> _updateOrderStat(SAPMainOrder order, String value) async {
+    if (!_requiresOrderStat(order.contractNumber)) return;
+    if (_archivedOrderIds.contains(order.id)) {
+      _showSnackBar('Stat is only available for active orders.');
+      return;
+    }
+    final previousValue = _orderStatById[order.id];
+    setState(() => _orderStatById[order.id] = value);
+    try {
+      await Supabase.instance.client
+          .from('sap_main_orders')
+          .update({'stat': value})
+          .eq('id', order.id);
+      if (mounted) _showSnackBar('Contract type updated: $value');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _orderStatById[order.id] = previousValue);
+        _showSnackBar('Could not update contract type: $e');
+      }
+    }
+  }
   // IDs originating from sap_done_orders when this page combines both tables.
   final Set<String> _archivedOrderIds = <String>{};
   bool _doneOrdersExpanded = false;
@@ -269,6 +305,7 @@ class _OrdersPageState extends State<OrdersPage> {
     },
   ]..addAll(widget.approvalTrackingMode
       ? [
+    {'key': 'stat_actions', 'label': 'Actions', 'width': 130.0},
     {'key': 'created_at_tracking', 'label': 'Created At', 'width': 115.0},
     {'key': 'drawing_approval_date', 'label': 'رسم الاعتماد', 'width': 125.0},
     {'key': 'sales_approval_date', 'label': 'اعتماد البيع', 'width': 125.0},
@@ -3231,6 +3268,7 @@ class _OrdersPageState extends State<OrdersPage> {
       const pageSize = 1000;
       final ordersById = <String, SAPMainOrder>{};
       final archivedIds = <String>{};
+      final statByOrderId = <String, String?>{};
 
       // This page intentionally loads every row from both tables, not only
       // the recent archived subset used by the regular Orders screen.
@@ -3247,8 +3285,11 @@ class _OrdersPageState extends State<OrdersPage> {
             Map<String, dynamic>.from(row),
           ))
               .toList();
-          for (final order in batch) {
+          for (var rowIndex = 0; rowIndex < batch.length; rowIndex++) {
+            final order = batch[rowIndex];
+            final rawRow = Map<String, dynamic>.from(rows[rowIndex] as Map);
             ordersById[order.id] = order;
+            statByOrderId[order.id] = rawRow['stat']?.toString();
             if (table == 'sap_done_orders') archivedIds.add(order.id);
           }
           if (batch.length < pageSize) break;
@@ -3329,6 +3370,9 @@ class _OrdersPageState extends State<OrdersPage> {
         _archivedOrderIds
           ..clear()
           ..addAll(archivedIds);
+        _orderStatById
+          ..clear()
+          ..addAll(statByOrderId);
         _orderIndexMap = {
           for (var i = 0; i < orders.length; i++) orders[i]: i,
         };
@@ -8711,6 +8755,50 @@ class _OrdersPageState extends State<OrdersPage> {
       String key,
       double width,
       ) {
+    if (widget.approvalTrackingMode && key == 'stat_actions') {
+      final isArchived = _archivedOrderIds.contains(order.id);
+      final requiresStat = _requiresOrderStat(order.contractNumber);
+      final currentStat = _orderStatById[order.id];
+      return SizedBox(
+        width: width,
+        height: 48,
+        child: Center(
+          child: PopupMenuButton<String>(
+            enabled: !isArchived && requiresStat,
+            tooltip: isArchived
+                ? 'Stat is only available for active orders'
+                : (requiresStat ? 'Choose contract type' : 'Not required for this contract'),
+            onSelected: (value) => _updateOrderStat(order, value),
+            itemBuilder: (_) => _orderStatOptions.map((value) => PopupMenuItem<String>(
+              value: value,
+              child: Text(value, style: GoogleFonts.cairo()),
+            )).toList(),
+            child: Container(
+              constraints: BoxConstraints(maxWidth: width - 12),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: isArchived ? _hoverColor : Theme.of(context).colorScheme.primary.withOpacity(.08),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: _borderColor),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.more_horiz, size: 15, color: _secondaryTextColor),
+                const SizedBox(width: 4),
+                Flexible(child: Text(
+                  isArchived
+                      ? 'Archived'
+                      : (requiresStat ? (currentStat ?? 'Choose type') : 'N/A'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.cairo(fontSize: 10, color: _textColor, fontWeight: FontWeight.w600),
+                )),
+                const Icon(Icons.arrow_drop_down, size: 15),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
     if (widget.approvalTrackingMode) {
       return Container(
         width: width,

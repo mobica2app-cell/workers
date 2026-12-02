@@ -25,6 +25,9 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
   final Map<int, DateTime?> _rowOrderDates = {};
   final Map<int, DateTime?> _rowEndDates = {};
   final Map<int, DateTime?> _rowDeliveryDates = {};
+  // Required contract classification for contracts containing exactly 5 digits.
+  final Map<int, String?> _rowStats = {};
+  static const List<String> _statOptions = ['عيوب', 'عينات', 'هداية'];
 
   // Status
   String _defaultStatus = 'Tasks';
@@ -42,6 +45,53 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
   static const Color redColor = Color(0xFFDC2626);
   static const Color orangeColor = Color(0xFFD97706);
   static const Color blueColor = Color(0xFF6366F1);
+
+  bool _requiresStat(dynamic contractNumber) {
+    var normalized = (contractNumber ?? '').toString().trim().toUpperCase();
+    if (normalized.startsWith('PDC')) normalized = normalized.substring(3).trim();
+    if (RegExp(r'^\d+\.0+$').hasMatch(normalized)) {
+      normalized = normalized.split('.').first;
+    }
+    normalized = normalized.replaceAll(RegExp(r'[\s_\-]'), '');
+    return RegExp(r'^\d{5}$').hasMatch(normalized);
+  }
+
+  Widget _buildStatCell(int globalIndex, Map<String, dynamic> record) {
+    if (!_requiresStat(record['contract_number'])) {
+      return SizedBox(
+        width: 130,
+        child: Center(
+          child: Text('Not required', style: GoogleFonts.cairo(fontSize: 10, color: Colors.grey)),
+        ),
+      );
+    }
+
+    final selected = _rowStats[globalIndex];
+    return SizedBox(
+      width: 130,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+        child: DropdownButtonFormField<String>(
+          value: selected,
+          isDense: true,
+          decoration: InputDecoration(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(5)),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(5),
+              borderSide: BorderSide(color: selected == null ? redColor : greenColor),
+            ),
+          ),
+          hint: Text('Choose type *', style: GoogleFonts.cairo(fontSize: 9)),
+          items: _statOptions.map((option) => DropdownMenuItem<String>(
+            value: option,
+            child: Text(option, style: GoogleFonts.cairo(fontSize: 10)),
+          )).toList(),
+          onChanged: (value) => setState(() => _rowStats[globalIndex] = value),
+        ),
+      ),
+    );
+  }
 
   Future<void> _pickFile() async {
     try {
@@ -100,6 +150,7 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
     _rowOrderDates.clear();
     _rowEndDates.clear();
     _rowDeliveryDates.clear();
+    _rowStats.clear();
 
     for (var i = 1; i < lines.length; i++) {
       if (lines[i].trim().isEmpty) continue;
@@ -133,6 +184,7 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
     _rowOrderDates.clear();
     _rowEndDates.clear();
     _rowDeliveryDates.clear();
+    _rowStats.clear();
 
     for (var i = 1; i < table.rows.length; i++) {
       final record = <String, dynamic>{};
@@ -406,6 +458,19 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
       return;
     }
 
+    final missingStatRows = <int>[];
+    for (final record in recordsToImport) {
+      final globalIndex = _allExcelData.indexOf(record);
+      if (_requiresStat(record['contract_number']) && _rowStats[globalIndex] == null) {
+        missingStatRows.add(globalIndex);
+      }
+    }
+    if (missingStatRows.isNotEmpty) {
+      setState(() => _selectedTab = 2);
+      _showMessage('Choose عيوب, عينات, or هداية for every 5-digit contract before importing (${missingStatRows.length} row(s) missing).');
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     // If duplicates were NOT approved, never insert them.
@@ -429,6 +494,8 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
         'item_number': record['item_number'] ?? '',
         'product_code': record['product_code'] ?? '',
         'contract_number': record['contract_number'] ?? '',
+        // Only 5-digit contracts require a classification; all others are NULL.
+        'stat': _requiresStat(record['contract_number']) ? _rowStats[globalIndex] : null,
         'description': record['description'] ?? '',
         'design_order': record['design_order'] ?? '',
         'quantity': double.tryParse(record['quantity']?.toString().replaceAll(',', '') ?? '0') ?? 0,
@@ -867,7 +934,7 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: SizedBox(
-        width: 1600,
+        width: 1730,
         child: Column(
           children: [
             Container(
@@ -882,6 +949,7 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
                   _previewHeaderCell('Name', 140),
                   _previewHeaderCell('Design Order', 100),
                   _previewHeaderCell('Contract', 100),
+                  _previewHeaderCell('Stat *', 130),
                   _previewHeaderCell('Item', 60),
                   _previewHeaderCell('Product Code', 120),
                   _previewHeaderCell('Description', 200),
@@ -898,7 +966,7 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
             ),
             Expanded(
               child: ListView.builder(
-                itemCount: displayData.length > 100 ? 100 : displayData.length,
+                itemCount: displayData.length,
                 itemBuilder: (context, rowIndex) {
                   final record = displayData[rowIndex];
                   final globalIndex = _allExcelData.indexOf(record);
@@ -942,6 +1010,7 @@ class _ImportExcelDialogState extends State<ImportExcelDialog> {
                         _previewDataCell(record['customer_name']?.toString() ?? '', 140),
                         _previewDataCell(record['design_order']?.toString() ?? '', 100),
                         _previewDataCell(record['contract_number']?.toString() ?? '', 100),
+                        _buildStatCell(globalIndex, record),
                         _previewDataCell(record['item_number']?.toString() ?? '', 60),
                         _previewDataCell(record['product_code']?.toString() ?? '', 120),
                         _previewDataCell(record['description']?.toString() ?? '', 200),
