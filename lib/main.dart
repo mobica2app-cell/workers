@@ -733,7 +733,7 @@ class AutoRefreshManager extends StatefulWidget {
 }
 
 class _AutoRefreshManagerState extends State<AutoRefreshManager> {
-  static const Duration _refreshInterval = Duration(hours: 3);
+  static const Duration _refreshInterval = Duration(hours: 2);
   static const Duration _warningDuration = Duration(seconds: 30);
 
   Timer? _scheduleTimer;
