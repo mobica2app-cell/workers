@@ -790,17 +790,20 @@ class _OrdersPageState extends State<OrdersPage> {
 
   void _startFallbackOrdersSync() {
     _fallbackOrdersSyncTimer?.cancel();
-    // Realtime remains the immediate path; this catches events that are
-    // missed while the browser/device sleeps or the socket reconnects.
+    // Full snapshot fallback: run only every 30 minutes instead of polling
+    // every 12 seconds. Realtime changes are coalesced separately below.
     _fallbackOrdersSyncTimer = Timer.periodic(
-      const Duration(seconds: 12),
+      const Duration(minutes: 30),
           (_) => _scheduleRealtimeRefresh(),
     );
   }
 
   void _scheduleRealtimeRefresh() {
     _realtimeRefreshTimer?.cancel();
-    _realtimeRefreshTimer = Timer(const Duration(milliseconds: 500), () async {
+    // Wait 15 seconds after the latest database event. This coalesces bursts
+    // from transfers/bulk updates into one full refresh instead of fetching
+    // the entire dataset for every individual row/field event.
+    _realtimeRefreshTimer = Timer(const Duration(seconds: 15), () async {
       if (!mounted) return;
       if (!_initialLoadDone) {
         _realtimeRefreshPending = true;
@@ -3377,6 +3380,7 @@ class _OrdersPageState extends State<OrdersPage> {
           for (var i = 0; i < orders.length; i++) orders[i]: i,
         };
         _isLoading = false;
+        _initialLoadDone = true;
         _rebuildGroups();
       });
     } catch (e, stack) {

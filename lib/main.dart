@@ -13,6 +13,7 @@ import 'package:universal_html/html.dart' as html;
 import 'services/sap_service.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
 final DevToolsRouteObserver devToolsRouteObserver = DevToolsRouteObserver();
 
 /// Shared state so LoginPage never restores/navigates into MainShell while the
