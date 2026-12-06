@@ -8593,7 +8593,7 @@ class _OrdersPageState extends State<OrdersPage> {
                     color: Color(0xFF6366F1),
                   ),
                   onLongPress: () {
-                    if (_isAdmin) {
+                    if (_isHedOrManager) {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
