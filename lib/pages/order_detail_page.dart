@@ -6,10 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:mobitem/pages/track_order.dart';
+import '../main.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:universal_html/html.dart' as html;
 
 import '../services/sap_service.dart';
+import '../services/audit_service.dart';
 
 class OrderDetailPage extends StatefulWidget {
   final SAPMainOrder order;
@@ -27,6 +29,8 @@ class OrderDetailPage extends StatefulWidget {
 
 class _OrderDetailPageState extends State<OrderDetailPage> {
   final SupabaseClient _supabase = Supabase.instance.client;
+  final AuditService _auditService = AuditService(Supabase.instance.client);
+  bool _isBulkRestoring = false;
 
   List<SAPMainOrder> _relatedOrders = [];
   final Map<String, List<_AuditEvent>> _eventsByOrderId = {};
@@ -582,6 +586,416 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     }
 
     return '${hours}h ${minutes}m';
+  }
+
+  // ============================================================
+  // CONTRACT-WIDE RESTORE
+  // ============================================================
+
+  String _restoreDatabaseFieldName(String fieldName) {
+    final normalized = fieldName
+        .trim()
+        .toLowerCase()
+        .replaceAll('_', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ');
+
+    switch (normalized) {
+      case 'status':
+      case 'order status':
+      case 'current status':
+        return 'status';
+      case 'responsible engineer':
+      case 'resp. engineer':
+      case 'resp engineer':
+      case 'responsible engineer name':
+      case 'engineer':
+      case 'engineer name':
+        return 'responsible_engineer';
+      case 'reviewer':
+      case 'reviewer name':
+        return 'reviewer';
+      case 'correspondence engineer':
+      case 'alternative engineer':
+      case 'alt. engineer':
+      case 'alt engineer':
+        return 'correspondence_engineer';
+      case 'sales engineer':
+      case 'sales engineer name':
+        return 'sales_engineer';
+      case 'design team':
+        return 'design_team';
+      case 'factory':
+        return 'factory';
+      default:
+        return fieldName.trim();
+    }
+  }
+
+  bool _isRestorableEngineerField(String fieldName) {
+    return const {
+      'responsible_engineer',
+      'reviewer',
+      'correspondence_engineer',
+      'sales_engineer',
+    }.contains(_restoreDatabaseFieldName(fieldName));
+  }
+
+  String _restoreFieldLabel(String fieldName) {
+    final value = _restoreDatabaseFieldName(fieldName);
+    return value
+        .split('_')
+        .map((part) => part.isEmpty
+        ? part
+        : '${part[0].toUpperCase()}${part.substring(1)}')
+        .join(' ');
+  }
+
+  String _restoreValueLabel(dynamic value) {
+    if (value == null) return 'Unassigned / Empty';
+    final text = value.toString().trim();
+    return text.isEmpty ? 'Empty' : text;
+  }
+
+  Future<Map<String, String>> _resolveRestoreEmployee() async {
+    final username = html.window.localStorage['remembered_username']?.trim();
+    if (username == null || username.isEmpty) {
+      throw Exception('No logged-in employee username was found.');
+    }
+
+    final employees = await EmployeeAuthService(_supabase).getAllEmployees();
+    EmployeeAuth? matched;
+    for (final employee in employees) {
+      if (employee.username.trim().toLowerCase() == username.toLowerCase()) {
+        matched = employee;
+        break;
+      }
+    }
+
+    if (matched == null || matched.fullName.trim().isEmpty || matched.id.trim().isEmpty) {
+      throw Exception('Could not identify the logged-in employee.');
+    }
+    return {'name': matched.fullName.trim(), 'id': matched.id.trim()};
+  }
+
+  Future<void> _openContractBulkRestore() async {
+    if (_isBulkRestoring || _relatedOrders.isEmpty) return;
+
+    try {
+      final orderById = {for (final order in _relatedOrders) order.id: order};
+      final ids = orderById.keys.where((id) => id.trim().isNotEmpty).toList();
+      if (ids.isEmpty) return;
+
+      final rawRows = await _supabase
+          .from('order_audit_log')
+          .select('id, order_id, field_name, old_value, new_value, changed_at, action_type')
+          .filter('order_id', 'in', '(${ids.map((id) => '"$id"').join(',')})')
+          .order('changed_at', ascending: false);
+
+      final allEligible = <Map<String, dynamic>>[];
+      for (final raw in rawRows) {
+        final log = Map<String, dynamic>.from(raw);
+        final orderId = (log['order_id'] ?? '').toString();
+        final field = (log['field_name'] ?? '').toString().trim();
+        final action = (log['action_type'] ?? '').toString().toLowerCase();
+        if (!orderById.containsKey(orderId) || field.isEmpty) continue;
+        if (action == 'delete' || action == 'restore') continue;
+        if (log['old_value'] == null && !_isRestorableEngineerField(field)) continue;
+        log['_database_field'] = _restoreDatabaseFieldName(field);
+        allEligible.add(log);
+      }
+
+      if (allEligible.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('No restorable changes found for this contract.'),
+          ));
+        }
+        return;
+      }
+
+      // One latest eligible change per band and field prevents conflicting
+      // restores when the same field was edited several times on one band.
+      final latestByBandAndField = <String, Map<String, dynamic>>{};
+      for (final log in allEligible) {
+        final key = '${log['order_id']}|${log['_database_field']}';
+        latestByBandAndField.putIfAbsent(key, () => log);
+      }
+      final candidates = latestByBandAndField.values.toList();
+
+      final fields = candidates
+          .map((log) => log['_database_field'].toString())
+          .toSet()
+          .toList()
+        ..sort();
+      String selectedField = fields.first;
+      final selectedLogIds = <String>{};
+
+      final result = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              final fieldCandidates = candidates
+                  .where((log) => log['_database_field'] == selectedField)
+                  .toList();
+              final visibleIds = fieldCandidates
+                  .map((log) => (log['id'] ?? '').toString())
+                  .toSet();
+              final allSelected = fieldCandidates.isNotEmpty &&
+                  visibleIds.every(selectedLogIds.contains);
+
+              return AlertDialog(
+                title: Row(
+                  children: [
+                    const Icon(Icons.settings_backup_restore),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text('Restore contract changes',
+                          style: GoogleFonts.cairo(fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 620,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Choose one change type, then select the bands to restore. Each band is restored and logged separately.',
+                        style: GoogleFonts.cairo(fontSize: 12, color: _secondaryTextColor),
+                      ),
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<String>(
+                        value: selectedField,
+                        decoration: InputDecoration(
+                          labelText: 'Change type',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
+                        items: fields.map((field) => DropdownMenuItem(
+                          value: field,
+                          child: Text(_restoreFieldLabel(field), style: GoogleFonts.cairo()),
+                        )).toList(),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setDialogState(() {
+                            selectedField = value;
+                            selectedLogIds.clear();
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('${fieldCandidates.length} matching bands',
+                                style: GoogleFonts.cairo(fontWeight: FontWeight.w700)),
+                          ),
+                          TextButton.icon(
+                            onPressed: fieldCandidates.isEmpty ? null : () {
+                              setDialogState(() {
+                                if (allSelected) {
+                                  selectedLogIds.removeAll(visibleIds);
+                                } else {
+                                  selectedLogIds.addAll(visibleIds);
+                                }
+                              });
+                            },
+                            icon: Icon(allSelected ? Icons.deselect : Icons.select_all, size: 18),
+                            label: Text(allSelected ? 'Clear' : 'Select all', style: GoogleFonts.cairo()),
+                          ),
+                        ],
+                      ),
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 360, minHeight: 90),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: fieldCandidates.length,
+                            separatorBuilder: (_, __) => Divider(height: 1, color: _borderColor),
+                            itemBuilder: (context, index) {
+                              final log = fieldCandidates[index];
+                              final id = (log['id'] ?? '').toString();
+                              final order = orderById[log['order_id'].toString()]!;
+                              final checked = selectedLogIds.contains(id);
+                              final changedAt = _parseDateTime(log['changed_at']);
+                              return CheckboxListTile(
+                                value: checked,
+                                dense: true,
+                                controlAffinity: ListTileControlAffinity.leading,
+                                contentPadding: EdgeInsets.zero,
+                                onChanged: (value) => setDialogState(() {
+                                  if (value == true) {
+                                    selectedLogIds.add(id);
+                                  } else {
+                                    selectedLogIds.remove(id);
+                                  }
+                                }),
+                                title: Text(
+                                  'Band ${order.itemNumber.isEmpty ? order.designOrder : order.itemNumber} · ${order.productCode}',
+                                  style: GoogleFonts.cairo(fontWeight: FontWeight.w700, fontSize: 13),
+                                ),
+                                subtitle: Text(
+                                  '${_restoreValueLabel(log['new_value'])}  →  ${_restoreValueLabel(log['old_value'])}\n${changedAt == null ? '' : DateFormat('dd MMM yyyy · hh:mm a').format(changedAt)}',
+                                  style: GoogleFonts.cairo(fontSize: 11, color: _secondaryTextColor),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: Text('Cancel', style: GoogleFonts.cairo()),
+                  ),
+                  FilledButton.icon(
+                    onPressed: selectedLogIds.isEmpty
+                        ? null
+                        : () => Navigator.pop(dialogContext, true),
+                    icon: const Icon(Icons.settings_backup_restore, size: 18),
+                    label: Text('Restore ${selectedLogIds.length}', style: GoogleFonts.cairo()),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+
+      if (result != true || selectedLogIds.isEmpty || !mounted) return;
+      final selected = candidates
+          .where((log) => selectedLogIds.contains((log['id'] ?? '').toString()))
+          .toList();
+      await _restoreSelectedContractChanges(selected, orderById);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Could not load contract changes: $e', style: GoogleFonts.cairo()),
+        backgroundColor: Colors.red,
+      ));
+    }
+  }
+
+  Future<void> _restoreSelectedContractChanges(
+      List<Map<String, dynamic>> logs,
+      Map<String, SAPMainOrder> orderById,
+      ) async {
+    if (logs.isEmpty || _isBulkRestoring) return;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Confirm bulk restore', style: GoogleFonts.cairo(fontWeight: FontWeight.w700)),
+        content: Text(
+          'Restore ${logs.length} selected band(s) to their previous values? A separate audit entry will be created for every band.',
+          style: GoogleFonts.cairo(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Cancel', style: GoogleFonts.cairo())),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Confirm restore', style: GoogleFonts.cairo())),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    setState(() => _isBulkRestoring = true);
+    var restored = 0;
+    final failures = <String>[];
+    try {
+      // Resolve the logged-in employee once; use the same employee identity
+      // for every audit entry created by this bulk operation.
+      final employee = await _resolveRestoreEmployee();
+
+      for (final log in logs) {
+        final orderId = (log['order_id'] ?? '').toString();
+        final order = orderById[orderId];
+        final databaseField = (log['_database_field'] ?? '').toString();
+        if (order == null || databaseField.isEmpty) {
+          failures.add(orderId);
+          continue;
+        }
+
+        try {
+          final mainRow = await _supabase
+              .from('sap_main_orders').select('*').eq('id', orderId).maybeSingle();
+          final doneRow = await _supabase
+              .from('sap_done_orders').select('*').eq('id', orderId).maybeSingle();
+          if (mainRow == null && doneRow == null) {
+            throw Exception('Order not found');
+          }
+          if (mainRow != null && doneRow != null) {
+            throw Exception('Order exists in both SAP tables');
+          }
+
+          final isInDone = doneRow != null;
+          // Both rows were checked above; exactly one must be non-null here.
+          final sourceRow = (isInDone ? doneRow : mainRow)!;
+          final currentRow = Map<String, dynamic>.from(sourceRow);
+          final oldValue = log['old_value'];
+          final newValue = log['new_value'];
+          final targetRow = Map<String, dynamic>.from(currentRow)
+            ..[databaseField] = oldValue;
+          final targetIsDone = (targetRow['status'] ?? '').toString().trim().toLowerCase() == 'done';
+
+          if (databaseField == 'status' && targetIsDone != isInDone) {
+            if (targetIsDone) {
+              await _supabase.from('sap_done_orders').upsert(targetRow, onConflict: 'id');
+              await _supabase.from('sap_main_orders').delete().eq('id', orderId);
+            } else {
+              await _supabase.from('sap_main_orders').upsert(targetRow, onConflict: 'id');
+              await _supabase.from('sap_done_orders').delete().eq('id', orderId);
+            }
+          } else {
+            await _supabase
+                .from(isInDone ? 'sap_done_orders' : 'sap_main_orders')
+                .update({databaseField: oldValue})
+                .eq('id', orderId);
+          }
+
+          await _auditService.logChange(
+            orderId: order.id,
+            designOrder: order.designOrder,
+            fieldName: databaseField,
+            oldValue: newValue?.toString(),
+            newValue: oldValue?.toString(),
+            changedBy: employee['name']!,
+            changedById: employee['id']!,
+            actionType: 'restore',
+            notes: 'Restored from contract audit log: ${log['changed_at']}',
+          );
+          restored++;
+        } catch (e) {
+          print('Bulk restore failed for $orderId / $databaseField: $e');
+          failures.add(orderId);
+        }
+      }
+
+      if (!mounted) return;
+      await _loadContractJourney();
+      if (!mounted) return;
+      final message = failures.isEmpty
+          ? 'Successfully restored $restored band(s).'
+          : 'Restored $restored band(s); ${failures.length} failed.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(message, style: GoogleFonts.cairo()),
+        backgroundColor: failures.isEmpty ? Colors.green : Colors.orange,
+      ));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Bulk restore stopped: $e', style: GoogleFonts.cairo()),
+          backgroundColor: Colors.red,
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _isBulkRestoring = false);
+    }
   }
 
   // ============================================================
@@ -1243,6 +1657,18 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         Colors.white,
         elevation: 0,
 
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: _isBulkRestoring
+                ? const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)))
+                : IconButton(
+              tooltip: 'Restore same change across contract',
+              onPressed: _isLoading ? null : _openContractBulkRestore,
+              icon: const Icon(Icons.restore_page_rounded),
+            ),
+          ),
+        ],
         title: Row(
           children: [
             const Icon(
