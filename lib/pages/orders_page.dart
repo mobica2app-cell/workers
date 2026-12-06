@@ -70,23 +70,22 @@ class _OrdersPageState extends State<OrdersPage> {
   }
 
   Future<void> _updateOrderStat(SAPMainOrder order, String value) async {
-    if (!_requiresOrderStat(order.contractNumber)) return;
-    if (_archivedOrderIds.contains(order.id)) {
-      _showSnackBar('Stat is only available for active orders.');
-      return;
-    }
     final previousValue = _orderStatById[order.id];
+    final table = _archivedOrderIds.contains(order.id)
+        ? 'sap_done_orders'
+        : 'sap_main_orders';
+
     setState(() => _orderStatById[order.id] = value);
     try {
       await Supabase.instance.client
-          .from('sap_main_orders')
+          .from(table)
           .update({'stat': value})
           .eq('id', order.id);
-      if (mounted) _showSnackBar('Contract type updated: $value');
+      if (mounted) _showSnackBar('Action updated: $value');
     } catch (e) {
       if (mounted) {
         setState(() => _orderStatById[order.id] = previousValue);
-        _showSnackBar('Could not update contract type: $e');
+        _showSnackBar('Could not update action: $e');
       }
     }
   }
@@ -8762,18 +8761,14 @@ class _OrdersPageState extends State<OrdersPage> {
       double width,
       ) {
     if (widget.approvalTrackingMode && key == 'stat_actions') {
-      final isArchived = _archivedOrderIds.contains(order.id);
-      final requiresStat = _requiresOrderStat(order.contractNumber);
       final currentStat = _orderStatById[order.id];
       return SizedBox(
         width: width,
         height: 48,
         child: Center(
           child: PopupMenuButton<String>(
-            enabled: !isArchived && requiresStat,
-            tooltip: isArchived
-                ? 'Stat is only available for active orders'
-                : (requiresStat ? 'Choose contract type' : 'Not required for this contract'),
+            enabled: true,
+            tooltip: 'Edit action',
             onSelected: (value) => _updateOrderStat(order, value),
             itemBuilder: (_) => _orderStatOptions.map((value) => PopupMenuItem<String>(
               value: value,
@@ -8783,7 +8778,7 @@ class _OrdersPageState extends State<OrdersPage> {
               constraints: BoxConstraints(maxWidth: width - 12),
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
               decoration: BoxDecoration(
-                color: isArchived ? _hoverColor : Theme.of(context).colorScheme.primary.withOpacity(.08),
+                color: Theme.of(context).colorScheme.primary.withOpacity(.08),
                 borderRadius: BorderRadius.circular(7),
                 border: Border.all(color: _borderColor),
               ),
@@ -8791,9 +8786,7 @@ class _OrdersPageState extends State<OrdersPage> {
                 Icon(Icons.more_horiz, size: 15, color: _secondaryTextColor),
                 const SizedBox(width: 4),
                 Flexible(child: Text(
-                  isArchived
-                      ? 'Archived'
-                      : (requiresStat ? (currentStat ?? 'Choose type') : 'N/A'),
+                  currentStat ?? 'Choose action',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.cairo(fontSize: 10, color: _textColor, fontWeight: FontWeight.w600),
