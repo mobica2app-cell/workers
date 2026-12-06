@@ -803,7 +803,7 @@ class _OrdersPageState extends State<OrdersPage> {
     // Wait 15 seconds after the latest database event. This coalesces bursts
     // from transfers/bulk updates into one full refresh instead of fetching
     // the entire dataset for every individual row/field event.
-    _realtimeRefreshTimer = Timer(const Duration(seconds: 15), () async {
+    _realtimeRefreshTimer = Timer(const Duration(seconds: 60), () async {
       if (!mounted) return;
       if (!_initialLoadDone) {
         _realtimeRefreshPending = true;
