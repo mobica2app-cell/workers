@@ -301,17 +301,24 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
     );
   }
 
-  // Get only status changes from audit logs (sorted by date - oldest first)
-  List<Map<String, dynamic>> get _statusChanges {
-    final changes = _auditLogs
-        .where((log) => log['field_name'] == 'status' && log['action_type'] != 'restore')
-        .toList();
-    changes.sort((a, b) {
-      final aDate = DateTime.tryParse(a['changed_at'] ?? '') ?? DateTime(2000);
-      final bDate = DateTime.tryParse(b['changed_at'] ?? '') ?? DateTime(2000);
+  // Process Flow includes normal status changes and restore actions,
+  // ordered chronologically so restores appear in the same timeline.
+  List<Map<String, dynamic>> get _processFlowEvents {
+    final events = _auditLogs.where((log) {
+      final isStatusChange =
+          log['field_name'] == 'status' && log['action_type'] != 'restore';
+      final isRestore = log['action_type'] == 'restore';
+      return isStatusChange || isRestore;
+    }).toList();
+
+    events.sort((a, b) {
+      final aDate = DateTime.tryParse(a['changed_at']?.toString() ?? '') ??
+          DateTime(2000);
+      final bDate = DateTime.tryParse(b['changed_at']?.toString() ?? '') ??
+          DateTime(2000);
       return aDate.compareTo(bDate);
     });
-    return changes;
+    return events;
   }
 
   @override
@@ -433,7 +440,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
   }
 
   Widget _buildProcessFlow() {
-    final statusChanges = _statusChanges;
+    final processFlowEvents = _processFlowEvents;
 
     return Container(
       padding: const EdgeInsets.all(36),
@@ -456,7 +463,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
         ]),
         const SizedBox(height: 24),
 
-        if (statusChanges.isEmpty)
+        if (processFlowEvents.isEmpty)
         // No status changes - show only current status
           Center(
             child: _buildStepCircle(
@@ -478,14 +485,14 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: List.generate(
-                  statusChanges.length + 1,
+                  processFlowEvents.length + 1,
                       (index) {
-                    final isLast = index == statusChanges.length;
+                    final isLast = index == processFlowEvents.length;
 
                     if (isLast) {
                       return Row(
                         children: [
-                          if (statusChanges.isNotEmpty)
+                          if (processFlowEvents.isNotEmpty)
                             _buildConnector(isCompleted: true),
 
                           _buildStepCircle(
@@ -497,9 +504,11 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
                         ],
                       );
                     } else {
-                      final audit = statusChanges[index];
-                      final completedStatus =
-                          audit['old_value']?.toString() ?? 'Unknown';
+                      final audit = processFlowEvents[index];
+                      final isRestore = audit['action_type'] == 'restore';
+                      final completedStatus = isRestore
+                          ? 'Restored ${_formatFieldName(audit['field_name']?.toString())}'
+                          : (audit['old_value']?.toString() ?? 'Unknown');
 
                       return Row(
                         children: [
@@ -508,6 +517,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
                             isCompleted: true,
                             isCurrent: false,
                             auditLog: audit,
+                            isRestore: isRestore,
                           ),
                           _buildConnector(
                             isCompleted: true,
@@ -530,6 +540,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
     required bool isCompleted,
     required bool isCurrent,
     Map<String, dynamic>? auditLog,
+    bool isRestore = false,
   })
   {
     Color circleColor;
@@ -539,9 +550,9 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
     String? changedBy;
 
     if (isCompleted) {
-      circleColor = const Color(0xFF059669);
-      textColor = const Color(0xFF059669);
-      icon = Icons.check_circle;
+      circleColor = isRestore ? Colors.purple : const Color(0xFF059669);
+      textColor = isRestore ? Colors.purple : const Color(0xFF059669);
+      icon = isRestore ? Icons.restore : Icons.check_circle;
       if (auditLog != null) {
         dateStr = _formatDate(auditLog['changed_at']);
         changedBy = auditLog['changed_by'];
@@ -585,20 +596,22 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: const Color(0xFF059669).withOpacity(0.08),
+                color: (isRestore ? Colors.purple : const Color(0xFF059669))
+                    .withOpacity(0.08),
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
-                  color: const Color(0xFF059669).withOpacity(0.2),
+                  color: (isRestore ? Colors.purple : const Color(0xFF059669))
+                      .withOpacity(0.2),
                 ),
               ),
               child: Column(
                 children: [
                   Text(
-                    'Completed',
+                    isRestore ? 'Restored' : 'Completed',
                     style: GoogleFonts.cairo(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: const Color(0xFF059669),
+                      color: isRestore ? Colors.purple : const Color(0xFF059669),
                     ),
                   ),
                   Text(
