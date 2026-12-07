@@ -20,6 +20,7 @@ class OrderTrackingPage extends StatefulWidget {
 class _OrderTrackingPageState extends State<OrderTrackingPage> {
   final AuditService _auditService = AuditService(Supabase.instance.client);
   List<Map<String, dynamic>> _auditLogs = [];
+  DateTime? _createdIn;
   bool _isLoading = true;
   bool _isRestoring = false;
   final ScrollController _processFlowController = ScrollController();
@@ -103,8 +104,34 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
     setState(() => _isLoading = true);
     try {
       final logs = await _auditService.getOrderAuditLog(widget.order.id);
+
+      DateTime? createdIn;
+      try {
+        final supabase = Supabase.instance.client;
+        var orderRow = await supabase
+            .from('sap_main_orders')
+            .select('created_in')
+            .eq('id', widget.order.id)
+            .maybeSingle();
+
+        orderRow ??= await supabase
+            .from('sap_done_orders')
+            .select('created_in')
+            .eq('id', widget.order.id)
+            .maybeSingle();
+
+        final createdValue = orderRow?['created_in'];
+        if (createdValue != null) {
+          createdIn = DateTime.tryParse(createdValue.toString());
+        }
+      } catch (e) {
+        print('Error loading order created_in: $e');
+      }
+
+      if (!mounted) return;
       setState(() {
         _auditLogs = logs;
+        _createdIn = createdIn;
         _isLoading = false;
       });
     } catch (e) {
@@ -463,73 +490,72 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
         ]),
         const SizedBox(height: 24),
 
-        if (processFlowEvents.isEmpty)
-        // No status changes - show only current status
-          Center(
-            child: _buildStepCircle(
-              status: widget.order.status,
-              isCompleted: false,
-              isCurrent: true,
-              auditLog: null,
-            ),
-          )
-        else
-        // Show real status changes from audit log
-          Scrollbar(
+        Scrollbar(
+          controller: _processFlowController,
+          thumbVisibility: true,
+          trackVisibility: true,
+          interactive: true,
+          child: SingleChildScrollView(
             controller: _processFlowController,
-            thumbVisibility: true,
-            trackVisibility: true,
-            interactive: true,
-            child: SingleChildScrollView(
-              controller: _processFlowController,
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: List.generate(
-                  processFlowEvents.length + 1,
-                      (index) {
-                    final isLast = index == processFlowEvents.length;
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: List.generate(
+                processFlowEvents.length + 2,
+                    (index) {
+                  // First step is always the order import/creation date.
+                  if (index == 0) {
+                    return Row(
+                      children: [
+                        _buildStepCircle(
+                          status: 'Imported',
+                          isCompleted: true,
+                          isCurrent: false,
+                          auditLog: _createdIn == null
+                              ? null
+                              : {'changed_at': _createdIn!.toIso8601String()},
+                        ),
+                        _buildConnector(isCompleted: true),
+                      ],
+                    );
+                  }
 
-                    if (isLast) {
-                      return Row(
-                        children: [
-                          if (processFlowEvents.isNotEmpty)
-                            _buildConnector(isCompleted: true),
+                  // Final step is the order's current status.
+                  if (index == processFlowEvents.length + 1) {
+                    return _buildStepCircle(
+                      status: widget.order.status,
+                      isCompleted: false,
+                      isCurrent: true,
+                      auditLog: null,
+                    );
+                  }
 
-                          _buildStepCircle(
-                            status: widget.order.status,
-                            isCompleted: false,
-                            isCurrent: true,
-                            auditLog: null,
-                          ),
-                        ],
-                      );
-                    } else {
-                      final audit = processFlowEvents[index];
-                      final isRestore = audit['action_type'] == 'restore';
-                      final completedStatus = isRestore
-                          ? 'Restored ${_formatFieldName(audit['field_name']?.toString())}'
-                          : (audit['old_value']?.toString() ?? 'Unknown');
+                  // Every step after Imported shows the new status value.
+                  final audit = processFlowEvents[index - 1];
+                  final newValue = audit['new_value']?.toString();
+                  final completedStatus =
+                  (newValue == null || newValue.trim().isEmpty)
+                      ? 'Unknown'
+                      : newValue;
 
-                      return Row(
-                        children: [
-                          _buildStepCircle(
-                            status: completedStatus,
-                            isCompleted: true,
-                            isCurrent: false,
-                            auditLog: audit,
-                            isRestore: isRestore,
-                          ),
-                          _buildConnector(
-                            isCompleted: true,
-                          ),
-                        ],
-                      );
-                    }
-                  },
-                ),
+                  final isRestore = audit['action_type'] == 'restore';
+
+                  return Row(
+                    children: [
+                      _buildStepCircle(
+                        status: completedStatus,
+                        isCompleted: true,
+                        isCurrent: false,
+                        auditLog: audit,
+                        isRestore: isRestore,
+                      ),
+                      _buildConnector(isCompleted: true),
+                    ],
+                  );
+                },
               ),
             ),
           ),
+        ),
       ]),
     );
   }
